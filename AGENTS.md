@@ -19,7 +19,8 @@ java --enable-native-access=ALL-UNNAMED -Xms256m -Xmx1024m -cp "build\libs\serve
   - `cho/`, `web/`.
 - `packets/client/` — **auto-discovered by `ClientPacketEngine`** (`MatchLobbyPackets`, `MatchSlotPackets`, `MatchGameplayPackets`, etc.).
 - `packets/server/` — **auto-discovered by `ServerPacketEngine`**.
-- `modules/` — domain services: `irc/` (`IrcClient`, `IrcQueryCommands`, `IrcSpecialChannelBridge`, `IrcServer`), `osu/`, `packets/`, `render/`, `recalc/`, `account/`, `admin/`, `api/`, `assets/`, `calculations/`, `datastore/`, `main/`, `spectate/`, `util/`, `anticheat/`.
+- `modules/` — domain services: `irc/` (`IrcClient`, `IrcQueryCommands`, `IrcSpecialChannelBridge`, `IrcServer`), `osu/`, `packets/`, `render/`, `recalc/`, `account/`, `admin/`, `api/`, `assets/`, `calculations/`, `datastore/`, `main/`, `spectate/`, `util/`.
+- `plugin/` — `PluginHost` starts the PF4J jars in `PLUGINS_DIR` before Javalin is created; `plugin/api/**` is the public plugin interface (`pluginApiJar`): add to it, never move, rename or break it. `PluginFolder` exists in all three servers; keep the copies the same.
 - `models/` — Ebean entities (`database/`), API DTOs (`api/`), runtime models (`essentials/`, `osu/`, `direct/`, `engine/`).
 - `repos/` — Ebean repositories.
 - `server/scheduler/` — scheduled tasks (`BotPresenceTask`, `PlayerCleanupTask`, `RankSnapshotTask`, `SendChannelInfoTask`).
@@ -28,5 +29,6 @@ java --enable-native-access=ALL-UNNAMED -Xms256m -Xmx1024m -cp "build\libs\serve
 - **ClassGraph discovery:** any handler implementing `io.javalin.http.Handler` with `@Host` + `@Path` must have a public no-arg constructor.
 - **Ebean & OpenAPI:** preserve annotation processors in `build.gradle.kts`; do not add `duplicatesStrategy = EXCLUDE` to `shadowJar` (breaks `META-INF/services` merge for MySQL platform).
 - **Shared MySQL (`bancho`) & Redis:** `lazer.jar` shares the same DB tables and Redis sorted sets `bjar:leaderboard:<mode>`.
+- **Anticheat:** not in this repo. It is the closed plugin `anticheat`; the server only offers hooks (`clientFlags`, `staffAction`, `unrestrictNotice`).
 - **Shared replays dir:** bare LZMA `.osr` frames read/written by `bancho.jar`, `lazer.jar`, and `koneko-web`.
 - **Optional external deps:** `OsuAPIHandler` and `GeoLocation` must degrade gracefully when `OSU_API_KEY` is blank or the GeoIP download URL is unreachable (`GEO_DB_URL` overrides).

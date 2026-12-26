@@ -39,7 +39,7 @@
 
 - [x] API
 - [ ] Action Notifications (Pubsub)
-- [ ] Plugin Framework
+- [x] Plugin Framework (`PLUGINS_DIR`; one jar also works for lazer.jar and koneko-web)
 - [x] Asset downloading
 - [x] Configuration
     - [x] Welcome message and metadata

@@ -16,6 +16,7 @@ public interface BanchoPlayer {
     /** Sends a private message from the server's bot. */
     void message(String text);
 
+    /** Restricts the player for this session and disconnects them. The account is unrestricted again after the next login. */
     void restrict();
 
     void disconnect();
