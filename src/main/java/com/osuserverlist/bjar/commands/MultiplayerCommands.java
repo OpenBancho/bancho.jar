@@ -19,7 +19,7 @@ import com.osuserverlist.bjar.modules.main.Commands.BanchoCommand;
 import com.osuserverlist.bjar.modules.main.Commands.BanchoCommandHandler;
 import com.osuserverlist.bjar.modules.main.Commands.CommandCategory;
 import com.osuserverlist.bjar.modules.main.Commands.Session;
-import com.osuserverlist.bjar.packets.client.MultiplayerPackets;
+import com.osuserverlist.bjar.packets.client.MatchLobbyPackets;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchTransferHostPacket;
 import com.osuserverlist.bjar.packets.server.UtilServerPackets.GetAttentionPacket;
 
@@ -182,7 +182,7 @@ public class MultiplayerCommands extends BanchoCommandHandler {
             return;
         }
 
-        MultiplayerPackets.sendInvite(sender, targetPlayer, match);
+        MatchLobbyPackets.sendInvite(sender, targetPlayer, match);
         session.sendAnswer("Invited " + targetPlayer.getUsername() + " to the match.");
     }
 

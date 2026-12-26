@@ -27,10 +27,10 @@ import com.osuserverlist.bjar.server.AchievementManager;
 import com.osuserverlist.bjar.server.ChannelManager;
 import com.osuserverlist.bjar.server.MatchManager;
 import com.osuserverlist.bjar.server.PlayerManager;
-import com.osuserverlist.bjar.server.scheudler.BotPresenceTask;
-import com.osuserverlist.bjar.server.scheudler.PlayerCleanupTask;
-import com.osuserverlist.bjar.server.scheudler.RankSnapshotTask;
-import com.osuserverlist.bjar.server.scheudler.SendChannelInfoTask;
+import com.osuserverlist.bjar.server.scheduler.BotPresenceTask;
+import com.osuserverlist.bjar.server.scheduler.PlayerCleanupTask;
+import com.osuserverlist.bjar.server.scheduler.RankSnapshotTask;
+import com.osuserverlist.bjar.server.scheduler.SendChannelInfoTask;
 
 import io.javalin.openapi.plugin.OpenApiPlugin;
 import io.javalin.openapi.plugin.swagger.SwaggerPlugin;

@@ -52,6 +52,7 @@ val maxmindVersion = "5.1.0"
 val ffmpegVersion = "7.1.1-1.5.12"
 val javacppVersion = "1.5.12"
 val xzVersion = "1.10"
+val junitVersion = "5.14.2"
 
 dependencies {
     implementation(platform("com.squareup.okhttp3:okhttp-bom:$okhttpVersion"))
@@ -111,6 +112,17 @@ dependencies {
 
     // LZMA, for the compressed frame stream inside .osr replay files
     implementation("org.tukaani:xz:$xzVersion")
+
+    testImplementation("org.junit.jupiter:junit-jupiter:$junitVersion")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+tasks.test {
+    useJUnitPlatform()
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }
 
 publishing {

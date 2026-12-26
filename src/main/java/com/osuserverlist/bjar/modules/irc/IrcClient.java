@@ -71,10 +71,18 @@ public class IrcClient implements Runnable {
     private boolean registered = false;
 
     private IrcPlayer player;
+    private final IrcQueryCommands queryCommands;
+    private final IrcSpecialChannelBridge specialChannels;
 
     public IrcClient(IrcServer ircServer, Socket socket) {
         this.ircServer = ircServer;
         this.socket = socket;
+        this.queryCommands = new IrcQueryCommands(this);
+        this.specialChannels = new IrcSpecialChannelBridge(this);
+    }
+
+    IrcPlayer getPlayer() {
+        return player;
     }
 
     // ------------------------------------------------------------------
@@ -158,7 +166,7 @@ public class IrcClient implements Runnable {
             if (current == player) {
                 if (player.getSpectating() != null) {
                     try {
-                        stopSpectatingFromIrc();
+                        specialChannels.stopSpectatingFromIrc();
                     } catch (Exception e) {
                         logger.error("Error stopping IRC spectating for {}", player, e);
                     }
@@ -218,7 +226,7 @@ public class IrcClient implements Runnable {
         }
     }
 
-    private void sendNumeric(String numeric, String params) {
+    void sendNumeric(String numeric, String params) {
         String nick = pendingNick != null ? pendingNick : "*";
         if (player != null) {
             nick = IrcServer.ircNick(player.getUsername());
@@ -226,7 +234,7 @@ public class IrcClient implements Runnable {
         sendRawQuietly(":" + IrcServer.serverName() + " " + numeric + " " + nick + " " + params);
     }
 
-    private void sendFromServerNotice(String text) {
+    void sendFromServerNotice(String text) {
         for (String part : text.split("\n")) {
             sendRawQuietly(":" + IrcServer.serverName() + " NOTICE "
                     + (player != null ? IrcServer.ircNick(player.getUsername()) : "*") + " :" + part);
@@ -244,7 +252,7 @@ public class IrcClient implements Runnable {
 
         if (packet instanceof SendMessagePacket message) {
             String target = message.getTarget().startsWith("#")
-                    ? ircChannelTarget(message.getTarget())
+                    ? specialChannels.ircChannelTarget(message.getTarget())
                     : IrcServer.ircNick(player.getUsername());
 
             String senderNick = IrcServer.ircNick(message.getSenderName());
@@ -328,13 +336,13 @@ public class IrcClient implements Runnable {
             case "JOIN" -> requireRegistered(() -> handleJoin(params));
             case "PART" -> requireRegistered(() -> handlePart(params));
             case "PRIVMSG" -> requireRegistered(() -> handlePrivmsg(params));
-            case "LIST" -> requireRegistered(() -> handleList());
-            case "NAMES" -> requireRegistered(() -> handleNames(params));
-            case "TOPIC" -> requireRegistered(() -> handleTopic(params));
-            case "MODE" -> requireRegistered(() -> handleMode(params));
-            case "WHO" -> requireRegistered(() -> handleWho(params));
-            case "WHOIS" -> requireRegistered(() -> handleWhois(params));
-            case "ISON" -> requireRegistered(() -> handleIson(params));
+            case "LIST" -> requireRegistered(queryCommands::handleList);
+            case "NAMES" -> requireRegistered(() -> queryCommands.handleNames(params));
+            case "TOPIC" -> requireRegistered(() -> queryCommands.handleTopic(params));
+            case "MODE" -> requireRegistered(() -> queryCommands.handleMode(params));
+            case "WHO" -> requireRegistered(() -> queryCommands.handleWho(params));
+            case "WHOIS" -> requireRegistered(() -> queryCommands.handleWhois(params));
+            case "ISON" -> requireRegistered(() -> queryCommands.handleIson(params));
             case "MOTD" -> requireRegistered(this::sendMotd);
             case "AWAY" -> sendNumeric("305", ":You are no longer marked as being away");
             case "QUIT" -> closeConnection("Quit: " + (params.isEmpty() ? "" : params.get(0)));
@@ -547,15 +555,15 @@ public class IrcClient implements Runnable {
         Server server = App.server;
 
         // Spectator channels: "JOIN #spec_<nick>" starts spectating that player.
-        if (isSpectatorChannelName(channelName)) {
-            handleSpectateJoin(channelName);
+        if (specialChannels.isSpectatorChannelName(channelName)) {
+            specialChannels.handleSpectateJoin(channelName);
             return;
         }
 
         // Multiplayer match channels: "JOIN #multi_<id>" (or "#mp_<id>") joins a
         // live match's chat, e.g. for a tournament referee.
-        if (isMatchChannelName(channelName)) {
-            handleMatchJoin(channelName, key);
+        if (specialChannels.isMatchChannelName(channelName)) {
+            specialChannels.handleMatchJoin(channelName, key);
             return;
         }
 
@@ -594,14 +602,14 @@ public class IrcClient implements Runnable {
             channelName = channelName.trim();
 
             // Spectator channels: "PART #spec_<nick>" stops spectating.
-            if (isSpectatorChannelName(channelName)) {
-                handleSpectatePart(channelName);
+            if (specialChannels.isSpectatorChannelName(channelName)) {
+                specialChannels.handleSpectatePart(channelName);
                 continue;
             }
 
             // Multiplayer match channels: "PART #multi_<id>" leaves the match chat.
-            if (isMatchChannelName(channelName)) {
-                handleMatchPart(channelName);
+            if (specialChannels.isMatchChannelName(channelName)) {
+                specialChannels.handleMatchPart(channelName);
                 continue;
             }
 
@@ -619,7 +627,7 @@ public class IrcClient implements Runnable {
         }
     }
 
-    private void sendTopic(Channel channel) {
+    void sendTopic(Channel channel) {
         String description = channel.getDescription();
         if (description == null || description.isBlank()) {
             sendNumeric("331", channel.getName() + " :No topic is set");
@@ -628,7 +636,7 @@ public class IrcClient implements Runnable {
         }
     }
 
-    private void sendNames(Channel channel) {
+    void sendNames(Channel channel) {
         String names = channel.getPlayers().stream()
                 .map(member -> IrcServer.ircNick(member.getUsername()))
                 .collect(Collectors.joining(" "));
@@ -672,10 +680,10 @@ public class IrcClient implements Runnable {
         // Spectator channels are keyed internally by host id ("#spec_<id>"),
         // but IRC users address them by host nick ("#spec_<nick>").
         Channel channel;
-        if (isSpectatorChannelName(target)) {
-            channel = resolveSpectatorChannel(target);
-        } else if (isMatchChannelName(target)) {
-            String key = matchChannelKey(target);
+        if (specialChannels.isSpectatorChannelName(target)) {
+            channel = specialChannels.resolveSpectatorChannel(target);
+        } else if (specialChannels.isMatchChannelName(target)) {
+            String key = specialChannels.matchChannelKey(target);
             channel = key == null ? null : server.channelManager.get(key);
         } else {
             channel = server.channelManager.get(target);
@@ -748,439 +756,4 @@ public class IrcClient implements Runnable {
         logger.info("IRC private message from <{}>: <{}> to <{}>", player.getUsername(), message, targetPlayer.getUsername());
     }
 
-    // ------------------------------------------------------------------
-    // Informational commands
-    // ------------------------------------------------------------------
-
-    private void handleList() {
-        sendNumeric("321", "Channel :Users Name");
-        App.server.channelManager.getAll().forEach(channel -> {
-            if (!channel.isVisible() || !Privileges.hasMask(player.getServerPrivileges(), channel.getReadPriv())) {
-                return;
-            }
-            String description = channel.getDescription() == null ? "" : channel.getDescription();
-            sendNumeric("322", channel.getName() + " " + channel.getPlayerCount() + " :" + description);
-        });
-        sendNumeric("323", ":End of /LIST");
-    }
-
-    private void handleNames(List<String> params) {
-        if (params.isEmpty()) {
-            sendNumeric("461", "NAMES :Not enough parameters");
-            return;
-        }
-
-        Channel channel = App.server.channelManager.get(params.get(0));
-        if (channel == null) {
-            sendNumeric("403", params.get(0) + " :No such channel");
-            return;
-        }
-
-        sendNames(channel);
-    }
-
-    private void handleTopic(List<String> params) {
-        if (params.isEmpty()) {
-            sendNumeric("461", "TOPIC :Not enough parameters");
-            return;
-        }
-
-        Channel channel = App.server.channelManager.get(params.get(0));
-        if (channel == null) {
-            sendNumeric("403", params.get(0) + " :No such channel");
-            return;
-        }
-
-        sendTopic(channel);
-    }
-
-    private void handleMode(List<String> params) {
-        if (params.isEmpty()) {
-            return;
-        }
-
-        if (params.get(0).startsWith("#")) {
-            sendNumeric("324", params.get(0) + " +nt");
-        } else {
-            sendNumeric("221", "+i");
-        }
-    }
-
-    private void handleWho(List<String> params) {
-        if (!params.isEmpty() && params.get(0).startsWith("#")) {
-            Channel channel = App.server.channelManager.get(params.get(0));
-            if (channel != null) {
-                channel.getPlayers().forEach(member -> {
-                    String nick = IrcServer.ircNick(member.getUsername());
-                    sendNumeric("352", channel.getName() + " " + nick + " " + IrcServer.serverName() + " "
-                            + IrcServer.serverName() + " " + nick + " H :0 " + member.getUsername());
-                });
-            }
-        }
-        sendNumeric("315", (params.isEmpty() ? "*" : params.get(0)) + " :End of /WHO list.");
-    }
-
-    private void handleWhois(List<String> params) {
-        if (params.isEmpty()) {
-            sendNumeric("431", ":No nickname given");
-            return;
-        }
-
-        String target = params.get(0);
-        Player targetPlayer = App.server.playerManager.getByFilter(p ->
-                IrcServer.ircNick(p.getUsername()).equalsIgnoreCase(target));
-
-        if (targetPlayer == null) {
-            sendNumeric("401", target + " :No such nick");
-            return;
-        }
-
-        String nick = IrcServer.ircNick(targetPlayer.getUsername());
-
-        sendNumeric("311", nick + " " + nick + " " + IrcServer.serverName() + " * :" + targetPlayer.getUsername());
-
-        String channels = App.server.channelManager.getAll().stream()
-                .filter(channel -> channel.isVisible() && channel.getPlayers().contains(targetPlayer))
-                .map(Channel::getName)
-                .collect(Collectors.joining(" "));
-
-        if (!channels.isBlank()) {
-            sendNumeric("319", nick + " :" + channels);
-        }
-
-        sendNumeric("312", nick + " " + IrcServer.serverName() + " :bancho.jar");
-        sendNumeric("318", nick + " :End of /WHOIS list.");
-    }
-
-    private void handleIson(List<String> params) {
-        String online = params.stream()
-                .filter(nick -> App.server.playerManager.getByFilter(p ->
-                        IrcServer.ircNick(p.getUsername()).equalsIgnoreCase(nick)) != null)
-                .collect(Collectors.joining(" "));
-
-        sendNumeric("303", ":" + online);
-    }
-
-    // ------------------------------------------------------------------
-    // Multiplayer match channels (IRC users can chat in a live match,
-    // e.g. as a tournament referee)
-    // ------------------------------------------------------------------
-
-    /**
-     * Match channels are keyed internally as {@code #multi_<matchId>}. IRC
-     * users may address them as {@code #multi_<id>} or, following the common
-     * Bancho convention, {@code #mp_<id>}.
-     */
-    private boolean isMatchChannelName(String channelName) {
-        String lower = channelName.toLowerCase(Locale.ROOT);
-        return lower.startsWith("#multi_") || lower.startsWith("#mp_");
-    }
-
-    /** Normalises an IRC match-channel name to the internal {@code #multi_<id>} key. */
-    private String matchChannelKey(String channelName) {
-        String lower = channelName.toLowerCase(Locale.ROOT);
-        String suffix;
-        if (lower.startsWith("#multi_")) {
-            suffix = channelName.substring("#multi_".length());
-        } else if (lower.startsWith("#mp_")) {
-            suffix = channelName.substring("#mp_".length());
-        } else {
-            return null;
-        }
-        return suffix.matches("\\d+") ? "#multi_" + suffix : null;
-    }
-
-    /** The match channel this IRC user currently belongs to, or {@code null}. */
-    private Channel currentMatchChannel() {
-        for (Channel channel : App.server.channelManager.getAll()) {
-            if (channel.getName().toLowerCase(Locale.ROOT).startsWith("#multi_")
-                    && channel.getPlayers().contains(player)) {
-                return channel;
-            }
-        }
-        return null;
-    }
-
-    private void handleMatchJoin(String channelName, String key) {
-        String channelKey = matchChannelKey(channelName);
-        Channel channel = channelKey == null ? null : App.server.channelManager.get(channelKey);
-
-        if (channel == null) {
-            sendFromServerNotice("No such match. Use /join #multi_<id> (or #mp_<id>) of a live match.");
-            sendNumeric("403", channelName + " :No such channel");
-            return;
-        }
-
-        if (channel.getPlayers().contains(player)) {
-            return; // Already a member
-        }
-
-        // An IRC user may only be in one match channel at a time.
-        Channel current = currentMatchChannel();
-        if (current != null) {
-            sendFromServerNotice("You are already in " + current.getName()
-                    + " - PART it before joining another match.");
-            sendNumeric("405", channelName + " :You are already in a match channel");
-            return;
-        }
-
-        // Enforce the match password (if set), exactly like the osu! client does.
-        Match match = App.server.matchManager.getById(
-                (short) Integer.parseInt(channelKey.substring("#multi_".length())));
-        if (match != null) {
-            String password = match.getRoomPassword();
-            if (password != null && !password.isEmpty() && !password.equals(key)) {
-                sendNumeric("475", channelName + " :Cannot join channel (+k) - incorrect match password");
-                sendFromServerNotice("This match is password-protected. Use: /join " + channelName + " <password>");
-                return;
-            }
-        }
-
-        App.server.channelManager.forceJoinChannel(channelKey, player);
-
-        sendRawQuietly(":" + IrcServer.hostmask(player) + " JOIN :" + channelKey);
-        sendTopic(channel);
-        sendNames(channel);
-
-        logger.info("IRC user {} joined match channel {}", player, channelKey);
-    }
-
-    private void handleMatchPart(String channelName) {
-        String key = matchChannelKey(channelName);
-        Channel channel = key == null ? null : App.server.channelManager.get(key);
-
-        if (channel == null || !channel.getPlayers().contains(player)) {
-            sendNumeric("442", channelName + " :You're not on that channel");
-            return;
-        }
-
-        App.server.channelManager.forceLeaveChannel(key, player);
-        sendRawQuietly(":" + IrcServer.hostmask(player) + " PART :" + key);
-
-        logger.info("IRC user {} left match channel {}", player, key);
-    }
-
-    // ------------------------------------------------------------------
-    // Spectating (IRC users can watch a live player's session)
-    // ------------------------------------------------------------------
-
-    /**
-     * Spectator channels are addressed from IRC as {@code #spec_<nick>} (or
-     * {@code #spectator_<nick>}), while osu! keys them internally by host id.
-     */
-    private boolean isSpectatorChannelName(String channelName) {
-        String lower = channelName.toLowerCase(Locale.ROOT);
-        return lower.startsWith("#spec_") || lower.startsWith("#spectator_");
-    }
-
-    /** IRC-facing name for a host's spectator channel, e.g. {@code #spec_Nick}. */
-    private String ircSpectatorName(Player host) {
-        return "#spec_" + IrcServer.ircNick(host.getUsername());
-    }
-
-    /** Resolves the host player referenced by an IRC spectator channel name. */
-    private Player resolveSpectatorHost(String channelName) {
-        String lower = channelName.toLowerCase(Locale.ROOT);
-        String suffix;
-        if (lower.startsWith("#spectator_")) {
-            suffix = channelName.substring("#spectator_".length());
-        } else if (lower.startsWith("#spec_")) {
-            suffix = channelName.substring("#spec_".length());
-        } else {
-            return null;
-        }
-
-        if (suffix.isBlank()) {
-            return null;
-        }
-
-        // Allow "#spec_<id>" in addition to "#spec_<nick>".
-        if (suffix.matches("\\d+")) {
-            Player byId = App.server.playerManager.getById(Integer.parseInt(suffix));
-            if (byId != null) {
-                return byId;
-            }
-        }
-
-        String nickName = suffix.replace('_', ' ');
-        return App.server.playerManager.getByFilter(p ->
-                p.getUsername().equalsIgnoreCase(nickName)
-                        || IrcServer.ircNick(p.getUsername()).equalsIgnoreCase(suffix));
-    }
-
-    /** Resolves the live backend spectator channel for an IRC spectator name. */
-    private Channel resolveSpectatorChannel(String channelName) {
-        Player host = resolveSpectatorHost(channelName);
-        if (host == null) {
-            return null;
-        }
-        return App.server.channelManager.get("#spec_" + host.getId());
-    }
-
-    /**
-     * Translates a channel target coming from a Bancho packet into the name the
-     * IRC client expects. osu! addresses spectator chat by the "#spectator"
-     * alias; map it back to the concrete "#spec_<nick>" the IRC user joined.
-     */
-    private String ircChannelTarget(String banchoTarget) {
-        if (banchoTarget.equalsIgnoreCase("#spectator")) {
-            Player host = player.getSpectating();
-            if (host == null && !player.getSpectators().isEmpty()) {
-                host = player; // this IRC user is the one being spectated
-            }
-            if (host != null) {
-                return ircSpectatorName(host);
-            }
-        }
-
-        // osu! addresses all match chat by the "#multiplayer" alias; map it back
-        // to the concrete "#multi_<id>" channel this IRC user has joined.
-        if (banchoTarget.equalsIgnoreCase("#multiplayer")) {
-            Channel matchChannel = currentMatchChannel();
-            if (matchChannel != null) {
-                return matchChannel.getName();
-            }
-        }
-
-        return banchoTarget;
-    }
-
-    private void handleSpectateJoin(String channelName) {
-        Player host = resolveSpectatorHost(channelName);
-
-        if (host == null) {
-            sendFromServerNotice("No such player to spectate. Use /join #spec_<nickname> of an online player.");
-            sendNumeric("403", channelName + " :No such channel");
-            return;
-        }
-
-        if (host.getId() == player.getId()) {
-            sendFromServerNotice("You cannot spectate yourself.");
-            return;
-        }
-
-        if (host.isBot()) {
-            sendFromServerNotice("You cannot spectate a bot.");
-            return;
-        }
-
-        startSpectatingFromIrc(host);
-    }
-
-    private void startSpectatingFromIrc(Player host) {
-        Server server = App.server;
-
-        Player currentHost = player.getSpectating();
-        if (currentHost != null) {
-            if (currentHost.getId() == host.getId()) {
-                return; // Already spectating this host.
-            }
-            stopSpectatingFromIrc();
-        }
-
-        String channelName = "#spec_" + host.getId();
-        Channel channel = server.channelManager.get(channelName);
-
-        if (channel == null) {
-            channel = Channel.builder().id(channelName).alias("#spectator").name(channelName)
-                    .description("Spectator channel for " + host.getUsername())
-                    .autoJoin(false)
-                    .readPriv(0)
-                    .writePriv(0)
-                    .visible(false)
-                    .build();
-
-            server.channelManager.add(channel);
-
-            server.channelManager.forceJoinChannel(channelName, host);
-            host.sendPacket(new ChannelJoinSuccessPacket(channel.getAlias()));
-            host.sendPacket(new ChannelInfoPacket(
-                    channel.getAlias(), channel.getDescription(), (short) channel.getPlayerCount()));
-        }
-
-        server.channelManager.forceJoinChannel(channelName, player);
-
-        if (!player.isStealth()) {
-            FellowSpectatorJoinedPacket joinedPacket = new FellowSpectatorJoinedPacket(player.getId());
-            for (Player spectator : host.getSpectators()) {
-                spectator.sendPacket(joinedPacket);
-            }
-            host.sendPacket(new SpectatorJoinedPacket(player.getId()));
-        }
-
-        host.getSpectators().add(player);
-        player.setSpectating(host);
-
-        // IRC-facing view of the spectator channel.
-        String ircName = ircSpectatorName(host);
-        sendRawQuietly(":" + IrcServer.hostmask(player) + " JOIN :" + ircName);
-
-        String description = channel.getDescription();
-        if (description == null || description.isBlank()) {
-            sendNumeric("331", ircName + " :No topic is set");
-        } else {
-            sendNumeric("332", ircName + " :" + description);
-        }
-
-        String names = channel.getPlayers().stream()
-                .map(member -> IrcServer.ircNick(member.getUsername()))
-                .collect(Collectors.joining(" "));
-        sendNumeric("353", "= " + ircName + " :" + names);
-        sendNumeric("366", ircName + " :End of /NAMES list.");
-
-        logger.info("IRC user {} started spectating {}", player, host);
-    }
-
-    private void handleSpectatePart(String channelName) {
-        Player host = player.getSpectating();
-
-        if (host == null) {
-            sendNumeric("442", channelName + " :You're not spectating anyone");
-            return;
-        }
-
-        String ircName = ircSpectatorName(host);
-        stopSpectatingFromIrc();
-        sendRawQuietly(":" + IrcServer.hostmask(player) + " PART :" + ircName);
-    }
-
-    private void stopSpectatingFromIrc() {
-        Server server = App.server;
-        Player host = player.getSpectating();
-
-        if (host == null) {
-            return;
-        }
-
-        host.getSpectators().remove(player);
-        player.setSpectating(null);
-
-        host.sendPacket(new SpectatorLeftPacket(player.getId()));
-
-        String channelName = "#spec_" + host.getId();
-        Channel channel = server.channelManager.get(channelName);
-
-        if (channel != null) {
-            server.channelManager.forceLeaveChannel(channelName, player);
-
-            ChannelInfoPacket infoPacket = new ChannelInfoPacket(
-                    channel.getAlias(), channel.getDescription(), (short) channel.getPlayerCount());
-            FellowSpectatorLeftPacket leftPacket = new FellowSpectatorLeftPacket(player.getId());
-
-            for (Player spectator : host.getSpectators()) {
-                spectator.sendPacket(leftPacket);
-                spectator.sendPacket(infoPacket);
-            }
-
-            host.sendPacket(infoPacket);
-
-            if (host.getSpectators().isEmpty()) {
-                server.channelManager.forceLeaveChannel(channelName, host);
-                host.sendPacket(new ChannelRevokedPacket(channel.getAlias()));
-                server.channelManager.removeChannel(channelName);
-            }
-        }
-
-        logger.info("IRC user {} stopped spectating {}", player, host);
-    }
 }
