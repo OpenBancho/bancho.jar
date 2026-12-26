@@ -204,10 +204,19 @@ public final class ReplayVideoRenderer {
                 pipe.write(ready, 0, ready.length);
                 free.add(ready);
             }
-        } catch (IOException | ExecutionException e) {
+        } catch (IOException | ExecutionException | InterruptedException e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
             ffmpeg.destroyForcibly();
+            try {
+                ffmpeg.waitFor(5, TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
             deleteQuietly(audio);
             deleteQuietly(hitsFile);
+            deleteQuietly(part);
             throw new IOException("rendering the frames failed: " + e.getMessage(), e);
         } finally {
             pool.shutdownNow();
@@ -269,7 +278,8 @@ public final class ReplayVideoRenderer {
                 return null;
             }
 
-            String ext = name.contains(".") ? name.substring(name.lastIndexOf('.')) : ".mp3";
+            String rawExt = name.contains(".") ? name.substring(name.lastIndexOf('.')) : ".mp3";
+            String ext = rawExt.matches("\\.[a-zA-Z0-9]{1,5}") ? rawExt : ".audio";
             Path tmp = Files.createTempFile("bjar-audio-", ext);
 
             try (var in = zip.getInputStream(entry)) {

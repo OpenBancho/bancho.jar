@@ -5,12 +5,16 @@ import java.nio.file.Files;
 
 import org.jetbrains.annotations.NotNull;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import com.osuserverlist.bjar.App;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.modules.main.WebEngine.Host;
 import com.osuserverlist.bjar.modules.main.WebEngine.HttpMethod;
 import com.osuserverlist.bjar.modules.main.WebEngine.Path;
 
+import io.ebean.DB;
 import io.javalin.http.Context;
 import io.javalin.http.Handler;
 
@@ -18,6 +22,8 @@ import io.javalin.http.Handler;
 @Path("/web/osu-getreplay.php")
 @HttpMethod("GET")
 public class OsuGetReplayHandler implements Handler {
+
+    private static final Logger logger = LoggerFactory.getLogger(OsuGetReplayHandler.class);
 
     @Override
     public void handle(@NotNull Context ctx) throws Exception {
@@ -37,6 +43,15 @@ public class OsuGetReplayHandler implements Handler {
 
         File replayFile = new File("data/replays/" + String.valueOf(replayId) + ".osr");
         if (Files.exists(replayFile.toPath())) {
+            try {
+                DB.sqlUpdate("UPDATE stats s JOIN scores sc ON sc.userid = s.id AND sc.mode = s.mode "
+                        + "SET s.replay_views = s.replay_views + 1 WHERE sc.id = :id AND sc.userid <> :viewer")
+                        .setParameter("id", replayId)
+                        .setParameter("viewer", player.getId())
+                        .execute();
+            } catch (Exception e) {
+                logger.debug("Could not increment replay_views for score {}: {}", replayId, e.getMessage());
+            }
             ctx.contentType("application/octet-stream");
             ctx.result(Files.readAllBytes(replayFile.toPath()));
         } else {

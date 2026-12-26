@@ -127,8 +127,18 @@ public class GeoLocation {
 
     public static class MaxMindProvider implements GeoProvider {
 
-        private static final String DB_URL =
+        private static final String DEFAULT_DB_URL =
                 "https://github.com/Skiddle-ID/geoip2-mirror/releases/download/20260605/GeoLite2-City.mmdb";
+
+        private static String resolveDbUrl() {
+            String override = System.getProperty("GEO_DB_URL");
+            if (override == null || override.isBlank()) {
+                override = System.getenv("GEO_DB_URL");
+            }
+            return (override != null && !override.isBlank()) ? override.trim() : DEFAULT_DB_URL;
+        }
+
+        private static final String DB_URL = resolveDbUrl();
 
         // Where the mmdb file is cached on disk between runs.
         private static final File DB_FILE = new File("data/", "GeoLite2-City.mmdb");

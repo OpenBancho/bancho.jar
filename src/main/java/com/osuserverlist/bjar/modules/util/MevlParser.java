@@ -26,7 +26,10 @@ public class MevlParser {
 
         Object result = MVEL.executeExpression(condition, vars);
 
-        return Boolean.TRUE.equals(result);
+        if (result instanceof Boolean b) {
+            return b;
+        }
+        return result instanceof Number n && n.intValue() != 0;
     }
 
     @Data
@@ -42,7 +45,7 @@ public class MevlParser {
             j.score = score.getScore();
             j.perfect = score.isPerfect();
             j.mods = score.getMods();
-            j.sr = beatmap.getDiff();
+            j.sr = beatmap.getDiff() != null ? beatmap.getDiff() : 0f;
             j.max_combo = score.getMax_combo();
             return j;
         }

@@ -328,12 +328,17 @@ final class HitsoundTrack {
     private float[] decode(byte[] data, String ext) throws IOException, InterruptedException {
         Path tmp = Files.createTempFile("bjar-sample-", ext);
 
+        Process p = null;
         try {
             Files.write(tmp, data);
-            Process p = new ProcessBuilder(ffmpeg, "-v", "error", "-i", tmp.toString(), "-f", "s16le", "-ac", "2", "-ar",
+            p = new ProcessBuilder(ffmpeg, "-v", "error", "-i", tmp.toString(), "-f", "s16le", "-ac", "2", "-ar",
                     String.valueOf(RATE), "-").redirectError(ProcessBuilder.Redirect.DISCARD).start();
-            byte[] raw = p.getInputStream().readAllBytes();
-            p.waitFor(30, TimeUnit.SECONDS);
+            byte[] raw = p.getInputStream().readNBytes(8 * 1024 * 1024);
+            if (!p.waitFor(30, TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                p.waitFor(5, TimeUnit.SECONDS);
+                return null;
+            }
 
             if (raw.length < 4) {
                 return null;
@@ -348,6 +353,14 @@ final class HitsoundTrack {
 
             return pcm;
         } finally {
+            if (p != null && p.isAlive()) {
+                p.destroyForcibly();
+                try {
+                    p.waitFor(5, TimeUnit.SECONDS);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             Files.deleteIfExists(tmp);
         }
     }

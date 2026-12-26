@@ -7,9 +7,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.osuserverlist.bjar.models.database.StatsEntity;
+import com.osuserverlist.bjar.models.database.UserEntity;
+import com.osuserverlist.bjar.models.osu.Privileges;
 import com.osuserverlist.bjar.modules.datastore.Redis;
 import com.osuserverlist.bjar.repos.ScoreRepository;
 import com.osuserverlist.bjar.repos.StatsRepository;
+import com.osuserverlist.bjar.repos.UserRepository;
 
 public class UserRecalculator {
 
@@ -34,7 +37,12 @@ public class UserRecalculator {
                     logger.info("User <{}>: {}pp -> {}pp", userId, oldPp, newPp);
                     user.setPp((int) Math.round(newPp));
                     StatsRepository.update(user);
-                    Redis.getClient().zadd("bjar:leaderboard:" + mode, newPp, String.valueOf(userId));
+                    UserEntity entity = UserRepository.findById(userId);
+                    if (entity != null && Privileges.has(entity.getPrivileges(), Privileges.UNRESTRICTED)) {
+                        Redis.getClient().zadd("bjar:leaderboard:" + mode, newPp, String.valueOf(userId));
+                    } else {
+                        Redis.getClient().zrem("bjar:leaderboard:" + mode, String.valueOf(userId));
+                    }
                 }
 
                 count.incrementAndGet();

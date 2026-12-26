@@ -219,7 +219,9 @@ public final class ScoreRepository {
                 getGlobalModsLeaderboard(beatmap.getMd5(), mode, mods);
 
             case COUNTRY ->
-                getCountryLeaderboard(beatmap.getMd5(), mode, String.valueOf(player.getCountry()));
+                getCountryLeaderboard(beatmap.getMd5(), mode,
+                        (player.getEntity() != null && player.getEntity().getCountry() != null)
+                                ? player.getEntity().getCountry() : "xx");
 
             case FRIENDS ->
                 getFriendsLeaderboard(beatmap.getMd5(), mode, player.getId());
@@ -238,7 +240,7 @@ public final class ScoreRepository {
                         JOIN maps m ON s.map_md5 = m.md5
                         WHERE s.userid = :userId
                           AND s.mode = :mode
-                          AND m.status = 1
+                          AND m.status IN (1, 2)
                           AND s.status = 2
                         GROUP BY s.map_md5
                     ) best_scores

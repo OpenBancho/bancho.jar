@@ -27,13 +27,15 @@ public final class UserRepository {
     }
 
     public static UserEntity findByNameOrEmail(String name, String email) {
-        return DB.find(UserEntity.class)
+        List<UserEntity> matches = DB.find(UserEntity.class)
                 .where()
                 .or()
                     .eq("name", name)
                     .eq("email", email)
                 .endOr()
-                .findOne();
+                .setMaxRows(1)
+                .findList();
+        return matches.isEmpty() ? null : matches.get(0);
     }
 
     public static List<UserEntity> findAll() {

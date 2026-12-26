@@ -40,8 +40,14 @@ public class BeatmapAssetAPIHandler implements Handler {
     private static final long MAX_AUDIO = 40L * 1024 * 1024;
     private static final long MAX_IMAGE = 20L * 1024 * 1024;
 
-    /** One download of a set at a time; a second viewer waits for the archive the first one fetched. */
-    private static final Map<Long, Object> SET_LOCKS = new ConcurrentHashMap<>();
+    /** Fixed stripe locks for set downloads so the lock table cannot grow unboundedly. */
+    private static final Object[] SET_LOCKS = new Object[256];
+
+    static {
+        for (int i = 0; i < SET_LOCKS.length; i++) {
+            SET_LOCKS[i] = new Object();
+        }
+    }
 
     @Override
     @OpenApi(
@@ -72,7 +78,7 @@ public class BeatmapAssetAPIHandler implements Handler {
         byte[] osu = BestReplayService.findOsu(map, null);
 
         if (osu == null || !kind.equals("osu")) {
-            synchronized (SET_LOCKS.computeIfAbsent(map.getSetId(), k -> new Object())) {
+            synchronized (SET_LOCKS[Math.floorMod(Long.hashCode(map.getSetId()), SET_LOCKS.length)]) {
                 osz = BestReplayService.findOsz(map.getSetId());
             }
 
