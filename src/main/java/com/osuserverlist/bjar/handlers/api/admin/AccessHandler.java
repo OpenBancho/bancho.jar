@@ -119,6 +119,8 @@ public final class AccessHandler implements Handler {
             actions.add("rename");
         }
 
+        actions.addAll(com.osuserverlist.bjar.App.server.plugins.staffActions(priv));
+
         if (developer) {
             sections.add("server");
 

@@ -36,6 +36,8 @@ import com.osuserverlist.bjar.repos.AchievementRepository;
 import com.osuserverlist.bjar.repos.BeatmapRepository;
 import com.osuserverlist.bjar.repos.ScoreRepository;
 import com.osuserverlist.bjar.repos.StatsRepository;
+import com.osuserverlist.bjar.plugin.OnlinePlayer;
+import com.osuserverlist.bjar.plugin.api.ScoreEvent;
 
 import io.javalin.http.Context;
 import io.javalin.http.Handler;
@@ -330,7 +332,8 @@ public class OsuSubmitModularHandler implements Handler {
 
         ctx.result(String.join("\n", responseLines));
 
-        scheduleBackgroundSubmitTasks(server, p, s, realGameMode, playerStats, replayBytes, newlyUnlocked);
+        scheduleBackgroundSubmitTasks(server, p, s, realGameMode, playerStats, replayBytes, newlyUnlocked,
+                beatmap.getMd5());
 
     }
 
@@ -340,7 +343,8 @@ public class OsuSubmitModularHandler implements Handler {
      * This is done asynchronously to avoid blocking the main request thread.
      */
     private void scheduleBackgroundSubmitTasks(Server server, Player p, Score s, GameMode realGameMode,
-            ModeStats playerStats, byte[] replayBytes, List<AchievementEntity> newlyUnlocked) {
+            ModeStats playerStats, byte[] replayBytes, List<AchievementEntity> newlyUnlocked,
+            String beatmapMd5) {
         server.executor.submit(() -> {
             try {
                 if (replayBytes != null && replayBytes.length > 0) {
@@ -375,6 +379,9 @@ public class OsuSubmitModularHandler implements Handler {
                     AchievementRepository.unlock(p.getEntity(), achievement);
                 }
             }
+
+            server.plugins.scoreStored(new ScoreEvent(new OnlinePlayer(p), s.getId(), beatmapMd5, realGameMode.getValue(),
+                    s.getMods(), (float) s.getPp(), s.isPassed()));
 
         });
     }

@@ -8,6 +8,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -21,6 +22,8 @@ import com.osuserverlist.bjar.Server;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.models.osu.Privileges;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.SendMessagePacket;
+import com.osuserverlist.bjar.plugin.OnlinePlayer;
+import com.osuserverlist.bjar.plugin.PluginHost;
 
 import io.github.classgraph.ClassGraph;
 import lombok.AllArgsConstructor;
@@ -153,6 +156,26 @@ public class Commands {
                     registerCommand(methodAnnotation, createMethodHandler(handlerInstance, method));
                 }
             });
+        }
+    }
+
+    /** Adds a chat command of a plugin, unless the server already has one with that name. */
+    public static void registerPluginCommand(PluginHost.Command command) {
+        String name = command.name().toLowerCase();
+        BanchoCommandHandler handler = new BanchoCommandHandler() {
+            @Override
+            public void handle(Player sender, Session session, String[] args) {
+                try {
+                    command.command().run(new OnlinePlayer(sender), List.of(args), session::sendAnswer);
+                } catch (RuntimeException | LinkageError e) {
+                    logger.error("The plugin command <{}> failed", name, e);
+                }
+            }
+        };
+
+        if (commandMap.putIfAbsent(name, new CommandInfo(name, CommandCategory.MISC, false, command.description(),
+                command.anyPrivilege(), handler)) != null) {
+            logger.warn("The command <{}> already exists; the plugin's one is not used", name);
         }
     }
 

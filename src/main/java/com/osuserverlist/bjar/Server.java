@@ -23,6 +23,7 @@ import com.osuserverlist.bjar.modules.osu.OsuAPIHandler;
 import com.osuserverlist.bjar.modules.packets.ClientPacketEngine.ClientPacketRegistry;
 import com.osuserverlist.bjar.modules.packets.ServerPacketEngine;
 import com.osuserverlist.bjar.packets.server.UtilServerPackets.RestartPacket;
+import com.osuserverlist.bjar.plugin.PluginHost;
 import com.osuserverlist.bjar.server.AchievementManager;
 import com.osuserverlist.bjar.server.ChannelManager;
 import com.osuserverlist.bjar.server.MatchManager;
@@ -51,6 +52,7 @@ public class Server {
     public ScheduledExecutorService executor = Executors.newScheduledThreadPool(6);
     public Performance performance = new Performance();
     public ServerConfig enviromentConfig = new ServerConfig();
+    public PluginHost plugins = new PluginHost();
 
     protected Javalin app;
 
@@ -82,6 +84,8 @@ public class Server {
 
         Commands.registerAnnotatedHandlers("com.osuserverlist.bjar.commands");
 
+        plugins.commands().forEach(Commands::registerPluginCommand);
+
         Commands.finalizeCommandRegistration();
 
         performance.loadCalculatorFromString(enviromentConfig.getPerformanceCalculator());
@@ -91,6 +95,7 @@ public class Server {
         app = configureJavalin();
 
         app.start(enviromentConfig.getPort());
+        plugins.scheduleJobs(executor);
 
         if (enviromentConfig.isIrcEnabled()) {
             ircServer = new IrcServer();
@@ -117,6 +122,7 @@ public class Server {
         if (app != null) {
             app.stop(); // Gracefully stop the Javalin server
         }
+        plugins.stop();
 
         logger.info("Server stopped in <{} ms>", System.currentTimeMillis() - startTime);
 
@@ -157,7 +163,7 @@ public class Server {
             }));
 
             // Register annotated handlers for the web server
-            WebEngine.registerDefaultHandlers(config);
+            WebEngine.registerDefaultHandlers(config, plugins.routes());
 
             // Live spectating from the website: server-sent events, one connection per viewer (see WebSpectate)
             config.routes.sse("/api/v1/spectate/stream", com.osuserverlist.bjar.modules.spectate.WebSpectate::stream);

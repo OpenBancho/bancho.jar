@@ -3,6 +3,7 @@ package com.osuserverlist.bjar;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -112,6 +113,9 @@ public class App {
         } catch (IOException e) {
             logger.error("Failed to initialize data structure", e);
         }
+
+        // Before the server starts: plugins add routes, and Javalin only takes them while it is created.
+        server.plugins.start(Path.of(dotenv.get("PLUGINS_DIR", "plugins")), dotenv::get, Map.of(Server.class, server));
 
         // Main bjar entrypoint
         server.start(config -> {

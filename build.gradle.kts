@@ -53,6 +53,7 @@ val ffmpegVersion = "7.1.1-1.5.12"
 val javacppVersion = "1.5.12"
 val xzVersion = "1.10"
 val junitVersion = "5.14.2"
+val pf4jVersion = "3.13.0"
 
 dependencies {
     implementation(platform("com.squareup.okhttp3:okhttp-bom:$okhttpVersion"))
@@ -112,6 +113,9 @@ dependencies {
 
     // LZMA, for the compressed frame stream inside .osr replay files
     implementation("org.tukaani:xz:$xzVersion")
+
+    // Loads the jars of the plugins folder (see plugin/PluginHost)
+    implementation("org.pf4j:pf4j:$pf4jVersion")
 
     testImplementation("org.junit.jupiter:junit-jupiter:$junitVersion")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
@@ -197,4 +201,12 @@ tasks.javadoc {
     }
 
     isFailOnError = false
+}
+
+// What plugin authors compile against (see the OpenBancho/plugins repository)
+tasks.register<Jar>("pluginApiJar") {
+    archiveFileName.set("bancho-plugin-api.jar")
+    from(sourceSets.main.get().output) {
+        include("com/osuserverlist/bjar/plugin/api/**")
+    }
 }

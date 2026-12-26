@@ -7,6 +7,7 @@ import java.lang.annotation.Target;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -15,6 +16,7 @@ import org.jetbrains.annotations.NotNull;
 import org.slf4j.LoggerFactory;
 
 import com.osuserverlist.bjar.App;
+import com.osuserverlist.bjar.plugin.PluginHost;
 
 import ch.qos.logback.classic.Logger;
 import io.github.classgraph.ClassGraph;
@@ -29,6 +31,8 @@ import lombok.Value;
 public class WebEngine {
     private static final Logger logger = (Logger) LoggerFactory.getLogger(WebEngine.class);
     private static final String HANDLER_PACKAGE = App.MAIN_PACKAGE + "." + "handlers";
+    /** api.{domain}, the container name inside Docker, and the bare domain. */
+    private static final String[] API_HOSTS = { "api.", "server", "" };
 
     @Retention(RetentionPolicy.RUNTIME)
     @Target(ElementType.TYPE)
@@ -56,12 +60,13 @@ public class WebEngine {
         }
     }
 
-    public static void registerDefaultHandlers(JavalinConfig app) {
-        registerAnnotatedHandlers(app, HANDLER_PACKAGE);
+    public static void registerDefaultHandlers(JavalinConfig app, List<PluginHost.Route> pluginRoutes) {
+        registerAnnotatedHandlers(app, HANDLER_PACKAGE, pluginRoutes);
     }
 
-    public static void registerAnnotatedHandlers(JavalinConfig app, String packageName) {
-        Map<RouteKey, List<HostHandler>> routesByPath = new HashMap<>();
+    public static void registerAnnotatedHandlers(JavalinConfig app, String packageName, List<PluginHost.Route> pluginRoutes) {
+        // Keeps the order: the server's own routes are registered first, so a plugin can never take one over.
+        Map<RouteKey, List<HostHandler>> routesByPath = new LinkedHashMap<>();
 
         try (var scan = new ClassGraph()
                 .enableClassInfo()
@@ -94,6 +99,12 @@ public class WebEngine {
             }
         }
 
+        for (PluginHost.Route route : pluginRoutes) {
+            routesByPath
+                    .computeIfAbsent(new RouteKey(normalizeMethod(route.method()), route.path()), key -> new ArrayList<>())
+                    .add(new HostHandler(API_HOSTS, route.handler()));
+        }
+
         for (var entry : routesByPath.entrySet()) {
             RouteKey key = entry.getKey();
             String path = key.getPath();
@@ -109,6 +120,12 @@ public class WebEngine {
         switch (method) {
             case "POST":
                 app.routes.post(path, router::dispatch);
+                break;
+            case "PUT":
+                app.routes.put(path, router::dispatch);
+                break;
+            case "PATCH":
+                app.routes.patch(path, router::dispatch);
                 break;
             case "DELETE":
                 app.routes.delete(path, router::dispatch);

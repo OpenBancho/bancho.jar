@@ -46,6 +46,7 @@ import com.osuserverlist.bjar.repos.IngameLoginRepository;
 import com.osuserverlist.bjar.repos.RelationshipRepository;
 import com.osuserverlist.bjar.repos.StatsRepository;
 import com.osuserverlist.bjar.repos.UserRepository;
+import com.osuserverlist.bjar.plugin.OnlinePlayer;
 
 import io.javalin.http.Context;
 import io.javalin.http.HttpStatus;
@@ -176,6 +177,7 @@ public class LoginHandler {
         logger.info("User {} logged in successfully from IP: {} Channel: {}", player, loginResponse.getIp(), channelName);
 
         scheduleBackgroundLoginTasks(server, player, userEntity, loginResponse);
+        server.executor.submit(() -> server.plugins.loggedIn(new OnlinePlayer(player)));
 
         BanchoPacketWriter writer = new BanchoPacketWriter();
         ChoHandler.handlePendingPackets(writer, player);
