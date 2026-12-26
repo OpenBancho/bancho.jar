@@ -85,7 +85,7 @@ public class Commands {
             return;
         }
 
-        if (sender.getServerPrivileges() < commandInfo.requiredPrivileges && commandInfo.requiredPrivileges != 0) {
+        if (!Privileges.hasMask(sender.getServerPrivileges(), commandInfo.requiredPrivileges)) {
             session.sendAnswer("You don't have permission to use this command.");
             return;
         }

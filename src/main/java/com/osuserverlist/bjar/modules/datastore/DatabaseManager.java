@@ -32,7 +32,9 @@ public class DatabaseManager {
         hikari.setJdbcUrl(
                 "jdbc:mysql://" +
                 credentials.getHost() +
-                ":3306/" +
+                ":" +
+                credentials.getPort() +
+                "/" +
                 credentials.getDatabase() +
                 "?serverTimezone=" +
                 credentials.getServerTimezone() +
@@ -63,6 +65,7 @@ public class DatabaseManager {
     @Data
     public static class DatabaseCredentials {
         private String host;
+        private int port = 3306;
         private String user;
         private String password;
         private String database;

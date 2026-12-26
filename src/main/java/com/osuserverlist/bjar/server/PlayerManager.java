@@ -18,7 +18,10 @@ import com.osuserverlist.bjar.models.osu.Privileges;
 import com.osuserverlist.bjar.modules.account.ClientExclusivity;
 import com.osuserverlist.bjar.modules.irc.IrcPlayer;
 import com.osuserverlist.bjar.modules.spectate.WebSpectate;
+import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelRevokedPacket;
 import com.osuserverlist.bjar.packets.server.LoginServerPackets.SilenceInfoPacket;
+import com.osuserverlist.bjar.packets.server.SpectateServerPackets.FellowSpectatorLeftPacket;
+import com.osuserverlist.bjar.packets.server.SpectateServerPackets.SpectatorLeftPacket;
 import com.osuserverlist.bjar.packets.server.UserServerPackets.UserQuitPacket;
 import com.osuserverlist.bjar.repos.UserRepository;
 
@@ -82,6 +85,38 @@ public class PlayerManager {
         Match match = player.getMatch();
         if(match != null) {
             server.matchManager.leaveMatch(match, player);
+        }
+
+        // Clean up spectator links so disconnected players never leak in host.spectators.
+        Player host = player.getSpectating();
+        if (host != null) {
+            host.getSpectators().remove(player);
+            player.setSpectating(null);
+            host.sendPacket(new SpectatorLeftPacket(player.getId()));
+            String specChannelName = "#spec_" + host.getId();
+            Channel specChannel = server.channelManager.get(specChannelName);
+            if (specChannel != null) {
+                server.channelManager.forceLeaveChannel(specChannelName, player);
+                FellowSpectatorLeftPacket leftPacket = new FellowSpectatorLeftPacket(player.getId());
+                for (Player spectator : host.getSpectators()) {
+                    spectator.sendPacket(leftPacket);
+                }
+                if (host.getSpectators().isEmpty()) {
+                    server.channelManager.forceLeaveChannel(specChannelName, host);
+                    host.sendPacket(new ChannelRevokedPacket(specChannel.getAlias()));
+                    server.channelManager.removeChannel(specChannelName);
+                }
+            }
+        }
+        if (!player.getSpectators().isEmpty()) {
+            String ownSpecChannel = "#spec_" + player.getId();
+            for (Player spectator : player.getSpectators()) {
+                spectator.setSpectating(null);
+                spectator.sendPacket(new ChannelRevokedPacket("#spectator"));
+                server.channelManager.forceLeaveChannel(ownSpecChannel, spectator);
+            }
+            player.getSpectators().clear();
+            server.channelManager.removeChannel(ownSpecChannel);
         }
 
         // Tournament clients referee matches without occupying a slot; make sure

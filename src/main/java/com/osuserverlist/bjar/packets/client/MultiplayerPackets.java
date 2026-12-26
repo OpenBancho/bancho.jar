@@ -384,13 +384,12 @@ public class MultiplayerPackets {
 
         if (slot.getPlayerId() != 0) {
             int playerId = slot.getPlayerId();
-            slot.reset();
-
-            // Kick player from match
             Player p = server.playerManager.getById(playerId);
             if (p != null) {
+                server.matchManager.leaveMatch(match, p);
                 p.sendPacket(new MatchUpdatePacket(match));
-                p.setMatch(null);
+            } else {
+                slot.reset();
             }
         }
 
@@ -551,6 +550,7 @@ public class MultiplayerPackets {
             MatchSlot slot = match.getSlots()[i];
             slot.setSkipped(false);
             slot.setLoaded(false);
+            slot.setFinished(false);
             if (slot.getPlayerId() == 0)
                 continue;
             if (slot.getStatus() == SlotStatus.NO_MAP_LOADED.value)

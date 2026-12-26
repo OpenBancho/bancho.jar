@@ -57,6 +57,17 @@ public class Redis {
         Redis.redisClient = client;
     }
 
+    public void close() {
+        if (redisClient != null) {
+            try {
+                redisClient.close();
+            } catch (Exception e) {
+                logger.warn("Failed to close Redis client cleanly: {}", e.getMessage());
+            }
+            redisClient = null;
+        }
+    }
+
     @Data
     public static class RedisConfiguration {
         private String host;

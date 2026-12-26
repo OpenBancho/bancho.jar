@@ -77,6 +77,11 @@ public enum Privileges {
         return (userPriv & priv.value) == priv.value;
     }
 
+    /** True when no privilege bit is required or the account holds at least one bit in the mask. */
+    public static boolean hasMask(int userPriv, int requiredMask) {
+        return requiredMask == 0 || (userPriv & requiredMask) != 0;
+    }
+
     public static boolean hasAll(int userPriv, Privileges... privs) {
         for (Privileges priv : privs) {
             if (!has(userPriv, priv)) {

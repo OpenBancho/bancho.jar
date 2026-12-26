@@ -566,7 +566,7 @@ public class IrcClient implements Runnable {
             return;
         }
 
-        if (channel.getReadPriv() > player.getServerPrivileges()) {
+        if (!Privileges.hasMask(player.getServerPrivileges(), channel.getReadPriv())) {
             sendNumeric("473", channelName + " :Cannot join channel (insufficient privileges)");
             return;
         }
@@ -691,6 +691,11 @@ public class IrcClient implements Runnable {
             return;
         }
 
+        if (!Privileges.hasMask(player.getServerPrivileges(), channel.getWritePriv())) {
+            sendNumeric("404", target + " :Cannot send to channel (insufficient privileges)");
+            return;
+        }
+
         // osu! clients render messages by the channel alias ("#spectator" for
         // spectator channels); IRC clients translate that alias back into the
         // concrete channel name in handleServerPacket.
@@ -750,7 +755,7 @@ public class IrcClient implements Runnable {
     private void handleList() {
         sendNumeric("321", "Channel :Users Name");
         App.server.channelManager.getAll().forEach(channel -> {
-            if (!channel.isVisible() || channel.getReadPriv() > player.getServerPrivileges()) {
+            if (!channel.isVisible() || !Privileges.hasMask(player.getServerPrivileges(), channel.getReadPriv())) {
                 return;
             }
             String description = channel.getDescription() == null ? "" : channel.getDescription();

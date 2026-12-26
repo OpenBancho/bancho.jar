@@ -110,7 +110,7 @@ public class ClientPacketEngine {
         }
 
         public static ClientPackets getById(int id) {
-            return (id >= 0 && id < LOOKUP.length)
+            return (id >= 0 && id < LOOKUP.length && LOOKUP[id] != null)
                     ? LOOKUP[id]
                     : UNKNOWN_PACKET;
         }

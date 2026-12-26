@@ -1,9 +1,9 @@
 package com.osuserverlist.bjar.models.essentials;
 
-import java.util.Deque;
+import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 import com.osuserverlist.bjar.models.database.UserEntity;
 import com.osuserverlist.bjar.modules.osu.OsuVersionParser.OsuVersion;
@@ -36,7 +36,7 @@ public class Player {
     private String osuToken;
     private String apiIdent = "";
 
-    private Deque<ServerPacket> packetStack = new ConcurrentLinkedDeque<>();
+    private Queue<ServerPacket> packetStack = new ConcurrentLinkedQueue<>();
     private Set<Integer> unlockedAchievements = ConcurrentHashMap.newKeySet();
     private Set<Player> spectators = ConcurrentHashMap.newKeySet();
     private Set<Integer> blocks = ConcurrentHashMap.newKeySet();
@@ -83,7 +83,7 @@ public class Player {
     public void sendPacket(ServerPacket packet) {
         if(isBot) return;
 
-        packetStack.push(packet);
+        packetStack.offer(packet);
     }
 
     public boolean isSilenced() {

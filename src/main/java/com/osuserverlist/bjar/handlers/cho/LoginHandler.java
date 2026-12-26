@@ -172,7 +172,8 @@ public class LoginHandler {
 
         sendSilenceInfoIfNeeded(server, player);
 
-        logger.info("User {} logged in successfully from IP: {} Channel: {}", player, loginResponse.getIp(), player.getOsuVersion().getStream().name());
+        String channelName = player.getOsuVersion() != null ? player.getOsuVersion().getStream().name() : "UNKNOWN";
+        logger.info("User {} logged in successfully from IP: {} Channel: {}", player, loginResponse.getIp(), channelName);
 
         scheduleBackgroundLoginTasks(server, player, userEntity, loginResponse);
 
@@ -220,6 +221,9 @@ public class LoginHandler {
      */
     private GeoResponse resolveGeoLocation(UserEntity userEntity, LoginResponse loginResponse) {
         GeoResponse geoLocResponse = GeoLocation.getProvider().getCountryCode(loginResponse.getIp());
+        if (geoLocResponse == null) {
+            geoLocResponse = GeoLocation.UNKNOWN;
+        }
 
         if (userEntity.getCountry().equalsIgnoreCase("XX")) {
             Country country = Country.getById(geoLocResponse.getCountryId());
@@ -248,11 +252,18 @@ public class LoginHandler {
 
     private Player buildPlayer(UserEntity userEntity, LoginResponse loginResponse, GeoResponse geoLocResponse) {
         Player player = new Player(userEntity.getId(), false, loginResponse.getUuid());
+        player.setEntity(userEntity);
 
-        player.setTimezone(Integer.parseInt(loginResponse.getUtcOffset()));
-        player.setCountry((short) geoLocResponse.getCountryId());
-        player.setLongitude(geoLocResponse.getLongitude());
-        player.setLatitude(geoLocResponse.getLatitude());
+        int utcOffset = 0;
+        try {
+            utcOffset = Integer.parseInt(loginResponse.getUtcOffset());
+        } catch (NumberFormatException ignored) {
+        }
+        player.setTimezone(utcOffset);
+        GeoResponse safeGeo = geoLocResponse != null ? geoLocResponse : GeoLocation.UNKNOWN;
+        player.setCountry((short) safeGeo.getCountryId());
+        player.setLongitude(safeGeo.getLongitude());
+        player.setLatitude(safeGeo.getLatitude());
         player.setDisplayCityLocation(loginResponse.isDisplayCityLocation());
         player.setFriendOnlyDms(loginResponse.isFriendOnlyDms());
         player.setUsername(userEntity.getName());
@@ -317,7 +328,11 @@ public class LoginHandler {
      */
     private void scheduleBackgroundLoginTasks(Server server, Player player, UserEntity userEntity, LoginResponse loginResponse) {
         server.executor.submit(() -> {
-            IngameLoginRepository.log(userEntity, loginResponse.getIp(), player.getOsuVersion().getDate().toString(), player.getOsuVersion().getStream().name().toLowerCase());
+            String versionDate = (player.getOsuVersion() != null && player.getOsuVersion().getDate() != null)
+                    ? player.getOsuVersion().getDate().toString() : "unknown";
+            String versionStream = player.getOsuVersion() != null
+                    ? player.getOsuVersion().getStream().name().toLowerCase() : "unknown";
+            IngameLoginRepository.log(userEntity, loginResponse.getIp(), versionDate, versionStream);
 
             player.getFriends().addAll(RelationshipRepository.getFriendUsers(player.getEntity()).stream().map(UserEntity::getId).toList());
             player.getBlocks().addAll(RelationshipRepository.getBlockedUsers(player.getEntity()).stream().map(UserEntity::getId).toList());
@@ -348,7 +363,7 @@ public class LoginHandler {
 
     private void joinAvailableChannels(Server server, Player player) {
         server.channelManager.getAll().forEach(channel -> {
-            if (channel.getReadPriv() > player.getServerPrivileges() || !channel.isVisible()) {
+            if (!Privileges.hasMask(player.getServerPrivileges(), channel.getReadPriv()) || !channel.isVisible()) {
                 return;
             }
 

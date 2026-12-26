@@ -50,16 +50,18 @@ public class App {
         DatabaseManager database = new DatabaseManager();
 
         database.connect(config -> {
-            config.setHost(dotenv.get("DB_HOST"));
+            config.setHost(dotenv.get("DB_HOST", "localhost"));
+            config.setPort(Integer.parseInt(dotenv.get("DB_PORT", "3306")));
             config.setUser(dotenv.get("DB_USER"));
             config.setPassword(dotenv.get("DB_PASS"));
             config.setDatabase(dotenv.get("DB_NAME"));
-            config.setServerTimezone(ServerTimezone.valueOf(dotenv.get("DB_TIMEZONE")));
+            String tz = dotenv.get("DB_TIMEZONE", "UTC");
+            config.setServerTimezone("GMT".equalsIgnoreCase(tz) ? ServerTimezone.GMT : ServerTimezone.UTC);
         });
 
         Redis redis = new Redis(config -> {
-            config.setHost(dotenv.get("REDIS_HOST"));
-            config.setPort(Integer.parseInt(dotenv.get("REDIS_PORT")));
+            config.setHost(dotenv.get("REDIS_HOST", "localhost"));
+            config.setPort(Integer.parseInt(dotenv.get("REDIS_PORT", "6379")));
             config.setPassword(dotenv.get("REDIS_PASS"));
             config.setDatabase(Integer.parseInt(dotenv.get("REDIS_DB", "0")));
         });
@@ -74,10 +76,21 @@ public class App {
                 force = true;
             }
 
+            try {
+                Files.createDirectories(Path.of("data/maps"));
+            } catch (IOException e) {
+                logger.error("Failed to create data/maps directory", e);
+            }
             App.server.performance.loadCalculatorFromString(dotenv.get("PP_CALCULATOR"));
 
-            RecalcRunnable recalcRunnable = new RecalcRunnable(force);
-            recalcRunnable.run();
+            try {
+                RecalcRunnable recalcRunnable = new RecalcRunnable(force);
+                recalcRunnable.run();
+            } finally {
+                App.server.executor.shutdownNow();
+                database.shutdown();
+                redis.close();
+            }
             return;
         }
 
@@ -133,6 +146,8 @@ public class App {
 
         Runnable shutdownHook = () -> {
             server.stop();
+            database.shutdown();
+            redis.close();
         };
 
         Runtime.getRuntime().addShutdownHook(new Thread(shutdownHook));

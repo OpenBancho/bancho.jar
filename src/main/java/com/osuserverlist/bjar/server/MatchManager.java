@@ -67,36 +67,40 @@ public class MatchManager {
     }
 
     public void joinMatch(Match match, Player player) {
-        Integer freeSlot = match.getFreeSlot();
         Server server = App.server;
 
-        if (freeSlot == null) {
-            logger.warn("Player {} attempted to join full match {}", player.getUsername(), match.toString());
-            player.sendPacket(new MatchJoinFailPacket());
-            return;
+        synchronized (match) {
+            Integer freeSlot = match.getFreeSlot();
+
+            if (freeSlot == null) {
+                logger.warn("Player {} attempted to join full match {}", player.getUsername(), match.toString());
+                player.sendPacket(new MatchJoinFailPacket());
+                return;
+            }
+
+            Channel matchChannel = server.channelManager.get("#multi_" + match.getMatchId());
+            if (matchChannel == null) {
+                logger.warn("Player {} attempted to join match {} with no associated channel", player.getUsername(), match.toString());
+                player.sendPacket(new MatchJoinFailPacket());
+                return;
+            }
+
+            match.getSlots()[freeSlot].setPlayerId(player.getId());
+            match.getSlots()[freeSlot].setStatus((byte) SlotStatus.NOT_READY.value);
+
+            server.channelManager.joinChannel(matchChannel.getName(), player);
+
+            player.setMatch(match);
+            match.getPlayers().add(player);
+
+            logger.info("Player {} joined match {}", player.toString(), match.toString());
+
+            player.sendPacket(new ChannelJoinSuccessPacket(matchChannel.getAlias()));
+            player.sendPacket(new ChannelInfoPacket(matchChannel.getAlias(), matchChannel.getDescription(),
+                    matchChannel.getPlayerCount()));
+            player.sendPacket(new MatchJoinSuccessPacket(match));
+            match.enqueUpdate();
         }
-
-        match.getSlots()[freeSlot].setPlayerId(player.getId());
-        match.getSlots()[freeSlot].setStatus((byte) SlotStatus.NOT_READY.value);
-        match.enqueUpdate();
-
-        Channel matchChannel = server.channelManager.get("#multi_" + match.getMatchId());
-        if (matchChannel == null) {
-            logger.warn("Player {} attempted to join match {} with no associated channel", player.getUsername(), match.toString());
-            return;
-        }
-
-        server.channelManager.joinChannel(matchChannel.getName(), player);
-
-        player.setMatch(match);
-        match.getPlayers().add(player);
-
-        logger.info("Player {} joined match {}", player.toString(), match.toString());
-
-        player.sendPacket(new ChannelJoinSuccessPacket(matchChannel.getAlias()));
-        player.sendPacket(new ChannelInfoPacket(matchChannel.getAlias(), matchChannel.getDescription(),
-                matchChannel.getPlayerCount()));
-        player.sendPacket(new MatchJoinSuccessPacket(match));
     }
 
     public void leaveMatch(Match match, Player player) {
@@ -104,32 +108,39 @@ public class MatchManager {
 
         Server server = App.server;
 
-        server.channelManager.leaveChannel(channelName, player);
-        player.sendPacket(new ChannelRevokedPacket("#multiplayer"));
+        synchronized (match) {
+            server.channelManager.leaveChannel(channelName, player);
+            player.sendPacket(new ChannelRevokedPacket("#multiplayer"));
 
-        server.matchManager.removePlayerFromMatch(match, player);
-
-        if(this.isMatchEmpty(match)) {
-            server.matchManager.remove(match);
-            server.channelManager.removeChannel(channelName);
-
-            logger.info("Disposed empty match {}", match);
-
-            server.playerManager.getAllSessions().stream()
-                    .filter(Player::isInLobby)
-                    .forEach(p -> p.sendPacket(new DisposeMatchPacket(match.getMatchId())));
-
+            server.matchManager.removePlayerFromMatch(match, player);
+            match.getPlayers().remove(player);
             player.setMatch(null);
-            return;
+
+            if (this.isMatchEmpty(match)) {
+                var timeout = match.getLoadTimeoutTask();
+                if (timeout != null) {
+                    timeout.cancel(false);
+                    match.setLoadTimeoutTask(null);
+                }
+
+                server.matchManager.remove(match);
+                server.channelManager.removeChannel(channelName);
+
+                logger.info("Disposed empty match {}", match);
+
+                server.playerManager.getAllSessions().stream()
+                        .filter(Player::isInLobby)
+                        .forEach(p -> p.sendPacket(new DisposeMatchPacket(match.getMatchId())));
+
+                return;
+            }
+
+            server.matchManager.transferHostIfNecessary(match, player);
+
+            match.enqueUpdate();
+
+            logger.info("Player {} left match {}", player, match);
         }
-
-        server.matchManager.transferHostIfNecessary(match, player);
-
-        match.enqueUpdate();
-
-        logger.info("Player {} left match {}", player, match);
-        match.getPlayers().remove(player);
-        player.setMatch(null);
     }
 
     public void removePlayerFromMatch(Match match, Player player) {

@@ -25,6 +25,7 @@ import okhttp3.Response;
 
 public class GeoLocation {
     private static Logger logger = LoggerFactory.getLogger(GeoLocation.class);
+    public static final GeoResponse UNKNOWN = new GeoResponse(0, 0f, 0f);
     private static GeoProvider provider;
 
     public static interface GeoProvider {
@@ -51,7 +52,8 @@ public class GeoLocation {
     }
 
     public static void loadProviderFromString(String provider){
-        switch (provider.toUpperCase()) {
+        String normalized = (provider == null || provider.isBlank()) ? "MAXMIND" : provider.trim().toUpperCase();
+        switch (normalized) {
             case "IPAPI":
                 GeoLocation.provider = new CachingGeoProvider(new IPAPIProvider());
                 break;
@@ -103,7 +105,7 @@ public class GeoLocation {
 
             try (Response response = client.newCall(request).execute()) {
                 if (!response.isSuccessful()) {
-                    return null;
+                    return UNKNOWN;
                 }
 
                 String responseBody = response.body().string();
@@ -117,9 +119,9 @@ public class GeoLocation {
                     );
                 }
             } catch (IOException e) {
-                throw new RuntimeException("Failed to fetch country code", e);
+                logger.warn("Failed to fetch country code for {}: {}", ip, e.getMessage());
             }
-            return null;
+            return UNKNOWN;
         }
     }
 
@@ -134,12 +136,14 @@ public class GeoLocation {
         private final DatabaseReader reader;
 
         public MaxMindProvider() {
+            DatabaseReader loaded = null;
             try {
                 ensureDatabaseDownloaded();
-                this.reader = new DatabaseReader.Builder(DB_FILE).build();
+                loaded = new DatabaseReader.Builder(DB_FILE).build();
             } catch (IOException e) {
-                throw new RuntimeException("Failed to initialize MaxMind database", e);
+                logger.warn("MaxMind database unavailable ({}); geolocation will fall back to XX", e.getMessage());
             }
+            this.reader = loaded;
         }
 
         private static final OkHttpClient HTTP = new OkHttpClient();
@@ -171,13 +175,20 @@ public class GeoLocation {
         }
 
         private GeoResponse fetch(String ip) {
+            if (reader == null) {
+                return UNKNOWN;
+            }
             try {
                 InetAddress address = InetAddress.getByName(ip);
+                if (address.isLoopbackAddress() || address.isSiteLocalAddress() || address.isAnyLocalAddress()) {
+                    return UNKNOWN;
+                }
+
                 CityResponse response = reader.city(address);
 
                 String isoCode = response.country().isoCode();
                 if (isoCode == null) {
-                    return null;
+                    return UNKNOWN;
                 }
 
                 Location location = response.location();
@@ -186,10 +197,11 @@ public class GeoLocation {
                 float lon = location.longitude() != null
                         ? location.longitude().floatValue() : 0f;
 
-                return new GeoResponse(Country.getIndexByCode(isoCode), lat, lon);
+                int countryId = Country.getIndexByCode(isoCode);
+                return new GeoResponse(countryId < 0 ? 0 : countryId, lat, lon);
             } catch (Exception e) {
                 logger.warn("Failed to resolve geolocation for " + ip, e);
-                return null;
+                return UNKNOWN;
             }
         }
     }

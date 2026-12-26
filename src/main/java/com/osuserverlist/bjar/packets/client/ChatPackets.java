@@ -12,6 +12,7 @@ import com.osuserverlist.bjar.App;
 import com.osuserverlist.bjar.Server;
 import com.osuserverlist.bjar.models.essentials.Channel;
 import com.osuserverlist.bjar.models.essentials.Player;
+import com.osuserverlist.bjar.models.osu.Privileges;
 import com.osuserverlist.bjar.modules.main.Commands;
 import com.osuserverlist.bjar.modules.packets.BanchoPacketReader;
 import com.osuserverlist.bjar.modules.packets.ClientPacketEngine.ClientPacket;
@@ -46,7 +47,7 @@ public class ChatPackets {
             return true;
         }
 
-        if(channel.getReadPriv() > player.getServerPrivileges()) {
+        if (!Privileges.hasMask(player.getServerPrivileges(), channel.getReadPriv())) {
             logger.warn("Player {} tried to join channel {} without sufficient privileges", player.toString(), channelName);
             return true;
         }
@@ -111,7 +112,7 @@ public class ChatPackets {
             return true;
         }
 
-        if (channel.getWritePriv() > player.getServerPrivileges()) {
+        if (!Privileges.hasMask(player.getServerPrivileges(), channel.getWritePriv())) {
             logger.warn("Player {} tried to write to channel {} without sufficient privileges", player.toString(),
                     channel.getName());
             return true;

@@ -204,6 +204,9 @@ public class BanchoPacketReader {
         }
 
         int length = readUleb128();
+        if (length < 0 || length > packetData.available()) {
+            throw new IOException("Invalid string length: " + length + " (available: " + packetData.available() + ")");
+        }
 
         byte[] stringBytes = new byte[length];
 
@@ -220,16 +223,22 @@ public class BanchoPacketReader {
         return new String(stringBytes, StandardCharsets.UTF_8);
     }
 
-    private int readUleb128() {
+    private int readUleb128() throws IOException {
         int value = 0;
         int shift = 0;
 
         while (true) {
-            int b = readUnsignedByte();
+            int raw = packetData.read();
+            if (raw == -1) {
+                throw new IOException("Unexpected EOF in ULEB128");
+            }
+            if (shift > 28) {
+                throw new IOException("ULEB128 overflow");
+            }
 
-            value |= (b & 0x7F) << shift;
+            value |= (raw & 0x7F) << shift;
 
-            if ((b & 0x80) == 0) {
+            if ((raw & 0x80) == 0) {
                 break;
             }
 

@@ -83,6 +83,8 @@ public class OsuSubmitModularHandler implements Handler {
             ctx.status(400).result("No replay file uploaded.");
             return;
         }
+        // Read on the request thread before ctx returns; Jetty closes temp multipart streams afterwards.
+        byte[] replayBytes = fileUpload.content().readAllBytes();
 
         Score s = Score.fromSubmission(data, p);
 
@@ -213,9 +215,12 @@ public class OsuSubmitModularHandler implements Handler {
                     s.getAccuracy() * 100.0,
                     s.getPp());
 
-            server.channelManager.get("#announce").getPlayers().forEach(pl -> {
-                pl.sendPacket(new SendMessagePacket(p.getUsername(), ann, "#announce", p.getId()));
-            });
+            var announceChannel = server.channelManager.get("#announce");
+            if (announceChannel != null) {
+                announceChannel.getPlayers().forEach(pl -> {
+                    pl.sendPacket(new SendMessagePacket(p.getUsername(), ann, "#announce", p.getId()));
+                });
+            }
         }
 
         // Weighted PP: only meaningful when this is a new personal best.
@@ -230,12 +235,14 @@ public class OsuSubmitModularHandler implements Handler {
         ModeStats oldStats = new ModeStats(playerStats); // deep-copy before mutation
 
         playerStats.addScore(s);
-        if (isPersonalBest && s.isPassed() && beatmap.getStatus() == 1) {
+        if (isPersonalBest && s.isPassed() && (beatmap.getStatus() == 1 || beatmap.getStatus() == 2)) {
             playerStats.addRankedScore(s, totalPp);
-            Redis.getClient().zadd("bjar:leaderboard:" + realGameMode.getValue(), totalPp, String.valueOf(p.getId()));
-            Long redisRank = Redis.getClient().zrevrank("bjar:leaderboard:" + realGameMode.getValue(),
-                    String.valueOf(p.getId()));
-            playerStats.setGlobalRank((redisRank != null ? Math.toIntExact(redisRank) : -1) + 1);
+            if (Privileges.has(p.getServerPrivileges(), Privileges.UNRESTRICTED)) {
+                Redis.getClient().zadd("bjar:leaderboard:" + realGameMode.getValue(), totalPp, String.valueOf(p.getId()));
+                Long redisRank = Redis.getClient().zrevrank("bjar:leaderboard:" + realGameMode.getValue(),
+                        String.valueOf(p.getId()));
+                playerStats.setGlobalRank((redisRank != null ? Math.toIntExact(redisRank) : -1) + 1);
+            }
         }
 
         p.sendPacket(new UserStatsPacket(p));
@@ -323,7 +330,7 @@ public class OsuSubmitModularHandler implements Handler {
 
         ctx.result(String.join("\n", responseLines));
 
-        scheduleBackgroundSubmitTasks(server, p, s, realGameMode, playerStats, fileUpload, newlyUnlocked);
+        scheduleBackgroundSubmitTasks(server, p, s, realGameMode, playerStats, replayBytes, newlyUnlocked);
 
     }
 
@@ -333,30 +340,35 @@ public class OsuSubmitModularHandler implements Handler {
      * This is done asynchronously to avoid blocking the main request thread.
      */
     private void scheduleBackgroundSubmitTasks(Server server, Player p, Score s, GameMode realGameMode,
-            ModeStats playerStats, UploadedFile fileUpload, List<AchievementEntity> newlyUnlocked) {
+            ModeStats playerStats, byte[] replayBytes, List<AchievementEntity> newlyUnlocked) {
         server.executor.submit(() -> {
             try {
-                byte[] fileBytes = fileUpload.content().readAllBytes();
-                Files.write(Paths.get("data/replays").resolve(s.getId() + ".osr"), fileBytes);
+                if (replayBytes != null && replayBytes.length > 0) {
+                    Files.write(Paths.get("data/replays").resolve(s.getId() + ".osr"), replayBytes);
+                }
             } catch (Exception e) {
                 logger.error("Error saving replay file for score {}: {}", s.getId(), e.getMessage());
             }
 
             StatsEntity statsEntity = StatsRepository.find(p.getId(), realGameMode.getValue());
-            statsEntity.setPlays(playerStats.getPlayCount());
-            statsEntity.setTotalScore(playerStats.getTotalScore());
-            statsEntity.setRankedScore(playerStats.getRankedScore());
-            statsEntity.setAccuracy(playerStats.getAccuracy());
-            statsEntity.setMaxCombo(playerStats.getMaxCombo());
-            statsEntity.setPp(playerStats.getPp());
-            statsEntity.setTotalHits(playerStats.getTotalHits());
-            statsEntity.setPlaytime(playerStats.getPlaytime());
-            statsEntity.setXhCount(playerStats.getXhCount());
-            statsEntity.setXCount(playerStats.getXCount());
-            statsEntity.setShCount(playerStats.getShCount());
-            statsEntity.setSCount(playerStats.getSCount());;
-            statsEntity.setACount(playerStats.getACount());
-            StatsRepository.update(statsEntity);
+            if (statsEntity != null) {
+                statsEntity.setPlays(playerStats.getPlayCount());
+                statsEntity.setTotalScore(playerStats.getTotalScore());
+                statsEntity.setRankedScore(playerStats.getRankedScore());
+                statsEntity.setAccuracy(playerStats.getAccuracy());
+                statsEntity.setMaxCombo(playerStats.getMaxCombo());
+                statsEntity.setPp(playerStats.getPp());
+                statsEntity.setTotalHits(playerStats.getTotalHits());
+                statsEntity.setPlaytime(playerStats.getPlaytime());
+                statsEntity.setXhCount(playerStats.getXhCount());
+                statsEntity.setXCount(playerStats.getXCount());
+                statsEntity.setShCount(playerStats.getShCount());
+                statsEntity.setSCount(playerStats.getSCount());
+                statsEntity.setACount(playerStats.getACount());
+                StatsRepository.update(statsEntity);
+            } else {
+                logger.warn("Missing stats row for player {} mode {}", p.getId(), realGameMode.getValue());
+            }
 
             if (!newlyUnlocked.isEmpty()) {
                 for (AchievementEntity achievement : newlyUnlocked) {

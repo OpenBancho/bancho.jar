@@ -1,8 +1,7 @@
 package com.osuserverlist.bjar.handlers.cho;
 
 import java.io.IOException;
-import java.util.Deque;
-import java.util.Iterator;
+import java.util.Queue;
 
 import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
@@ -103,17 +102,11 @@ public class ChoHandler implements Handler {
      * to write the initial batch of login packets.
      */
     public static void handlePendingPackets(BanchoPacketWriter writer, Player player) {
-        Deque<ServerPacket> packetStack = player.getPacketStack();
+        Queue<ServerPacket> packetStack = player.getPacketStack();
 
-        if (packetStack.isEmpty()) {
-            return;
+        ServerPacket packet;
+        while ((packet = packetStack.poll()) != null) {
+            ServerPacketEngine.write(packet, writer, player);
         }
-
-        Iterator<ServerPacket> it = packetStack.descendingIterator();
-        while (it.hasNext()) {
-            ServerPacketEngine.write(it.next(), writer, player);
-        }
-
-        packetStack.clear();
     }
 }

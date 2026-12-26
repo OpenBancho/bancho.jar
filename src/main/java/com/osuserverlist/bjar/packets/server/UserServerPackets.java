@@ -137,9 +137,17 @@ public class UserServerPackets {
             writer.writeFloat(accuracy);
             writer.writeInt(playerStats.getPlayCount());
             writer.writeLong(playerStats.getTotalScore());
-            Long redisRank = Redis.getClient().zrevrank("bjar:leaderboard:" + target.getRealGameMode(),
-                    String.valueOf(target.getId()));
-            writer.writeInt((redisRank != null ? Math.toIntExact(redisRank) : -1) + 1);
+            int globalRank = (int) Math.min(playerStats.getGlobalRank(), Integer.MAX_VALUE);
+            try {
+                Long redisRank = Redis.getClient().zrevrank("bjar:leaderboard:" + target.getRealGameMode(),
+                        String.valueOf(target.getId()));
+                if (redisRank != null) {
+                    globalRank = Math.toIntExact(redisRank) + 1;
+                }
+            } catch (Exception ignored) {
+                // Fall back to cached rank so a brief Redis hiccup never drops the packet batch.
+            }
+            writer.writeInt(globalRank);
             writer.writeShort((short) Math.ceil(pp));
             writer.endPacket();
         }

@@ -191,12 +191,18 @@ public class WebEngine {
         }
 
         private String extractSubdomain(String host) {
-            if (host.equals(App.server.enviromentConfig.getDomain())) {
+            String configured = App.server.enviromentConfig.getDomain();
+            if (configured != null) {
+                configured = configured.toLowerCase(Locale.ROOT);
+            }
+            boolean isLocalConfig = "localhost".equals(configured) || "127.0.0.1".equals(configured);
+            boolean isLocalHost = "localhost".equals(host) || "127.0.0.1".equals(host);
+            if (host.equals(configured) || (isLocalConfig && isLocalHost)) {
                 return "";
             }
 
-            String suffix = "." + App.server.enviromentConfig.getDomain();
-            if (host.endsWith(suffix)) {
+            String suffix = "." + configured;
+            if (configured != null && host.endsWith(suffix)) {
                 String remainder = host.substring(0, host.length() - suffix.length());
                 int dotIndex = remainder.indexOf('.');
                 return dotIndex > 0 ? remainder.substring(0, dotIndex) : remainder;

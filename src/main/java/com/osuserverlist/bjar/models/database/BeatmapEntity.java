@@ -131,11 +131,11 @@ public class BeatmapEntity {
         entity.passes = 0;
         entity.mode = beatmap.getGameMode().getId();
         entity.bpm = beatmap.getBPM();
-        entity.cs = beatmap.getDifficultApproach();
-        entity.ar = beatmap.getDifficultOverall();
-        entity.od = beatmap.getDifficultSize();
+        entity.cs = beatmap.getDifficultSize();
+        entity.ar = beatmap.getDifficultApproach();
+        entity.od = beatmap.getDifficultOverall();
         entity.hp = beatmap.getDifficultDrain();
-        entity.diff = (float) beatmap.getDifficultAim();
+        entity.diff = beatmap.getRating();
 
         return entity;
     }

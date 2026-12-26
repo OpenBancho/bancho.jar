@@ -27,7 +27,19 @@ public class OsuAPIHandler {
     private final OusuAPI osuAPI;
 
     public OsuAPIHandler(String apiKey) {
-        this.osuAPI = new OusuAPI(apiKey);
+        if (apiKey == null || apiKey.isBlank() || apiKey.equalsIgnoreCase("changeme")) {
+            logger.warn("OSU_API_KEY is missing or placeholder; osu! API v1 lookups are disabled (cached/BSS maps still work)");
+            this.osuAPI = null;
+            return;
+        }
+
+        OusuAPI initialized = null;
+        try {
+            initialized = new OusuAPI(apiKey);
+        } catch (RuntimeException e) {
+            logger.error("Invalid OSU_API_KEY ({}); osu! API v1 lookups are disabled", e.getMessage());
+        }
+        this.osuAPI = initialized;
     }
 
     public BeatmapEntity getBeatmapById(long beatmapId) {
@@ -36,14 +48,24 @@ public class OsuAPIHandler {
             return cached;
         }
 
-        Beatmap beatmap = osuAPI.getBeatmap(beatmapId).get();
+        if (osuAPI == null) {
+            return null;
+        }
 
-        scheduleMapsetCaching(beatmap.getBeatmapSetId());
-
-        return BeatmapEntity.fromBeatmap(beatmap);
+        try {
+            Beatmap beatmap = osuAPI.getBeatmap(beatmapId).get();
+            scheduleMapsetCaching(beatmap.getBeatmapSetId());
+            return BeatmapEntity.fromBeatmap(beatmap);
+        } catch (BeatmapException e) {
+            return null;
+        }
     }
 
     public Beatmap getRawBeatmapById(long beatmapId) {
+        if (osuAPI == null) {
+            return null;
+        }
+
         try {
             return osuAPI.getBeatmap(beatmapId).get();
         } catch (BeatmapException e) {
@@ -55,6 +77,10 @@ public class OsuAPIHandler {
         BeatmapEntity cached = BeatmapRepository.findByMd5(md5);
         if (cached != null) {
             return cached;
+        }
+
+        if (osuAPI == null) {
+            return null;
         }
 
         try {
@@ -69,7 +95,7 @@ public class OsuAPIHandler {
     }
 
     private void scheduleMapsetCaching(long setId) {
-        if (isMapsetCached(setId) || MAPSET_LOCKS.containsKey(setId)) {
+        if (osuAPI == null || isMapsetCached(setId) || MAPSET_LOCKS.containsKey(setId)) {
             return;
         }
 
@@ -112,6 +138,8 @@ public class OsuAPIHandler {
                     System.currentTimeMillis() - start
                 );
 
+            } catch (Exception e) {
+                logger.warn("Failed to cache beatmap set {}: {}", setId, e.getMessage());
             } finally {
                 MAPSET_LOCKS.remove(setId, lock);
             }

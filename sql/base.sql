@@ -191,6 +191,7 @@ CREATE TABLE
 		`id` bigint UNSIGNED NOT NULL,
 		`map_md5` char(32) NOT NULL,
 		`score` int NOT NULL,
+		`lazer_score` bigint NOT NULL DEFAULT '0',
 		`pp` float (9, 3) NOT NULL,
 		`acc` float (6, 3) NOT NULL,
 		`max_combo` int NOT NULL,
@@ -283,6 +284,7 @@ CREATE TABLE
 			`email` varchar(254) NOT NULL,
 			`priv` int NOT NULL DEFAULT '1',
 			`pw_bcrypt` char(60) NOT NULL,
+			`totp_secret` varchar(64) DEFAULT NULL,
 			`country` char(2) NOT NULL DEFAULT 'xx',
 			`silence_end` int NOT NULL DEFAULT '0',
 			`donor_end` int NOT NULL DEFAULT '0',
@@ -353,6 +355,23 @@ CREATE TABLE IF NOT EXISTS `bss_mapsets` (
 
 CREATE TABLE
 	`user_achievements` (`userid` int NOT NULL, `achid` int NOT NULL) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `player_groups` (
+	`id` int NOT NULL AUTO_INCREMENT,
+	`name` varchar(32) NOT NULL,
+	`icon` varchar(16) NOT NULL DEFAULT '',
+	`colour` char(6) NOT NULL DEFAULT 'ff4d8d',
+	`description` varchar(128) NOT NULL DEFAULT '',
+	PRIMARY KEY (`id`),
+	UNIQUE KEY `player_groups_name_uindex` (`name`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `player_group_members` (
+	`userid` int NOT NULL,
+	`groupid` int NOT NULL,
+	PRIMARY KEY (`userid`, `groupid`),
+	KEY `player_group_members_groupid_index` (`groupid`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
 
 ALTER TABLE `achievements` ADD PRIMARY KEY (`id`),
 ADD UNIQUE KEY `achievements_desc_uindex` (`desc`),
@@ -578,9 +597,9 @@ insert into achievements (id, file, name, `desc`, cond) values (72, 'mania-skill
 insert into achievements (id, file, name, `desc`, cond) values (73, 'all-intro-suddendeath', 'Finality', 'High stakes, no regrets.', 'score.mods == 32');
 insert into achievements (id, file, name, `desc`, cond) values (74, 'all-intro-hidden', 'Blindsight', 'I can see just perfectly', 'score.mods & 8');
 insert into achievements (id, file, name, `desc`, cond) values (75, 'all-intro-perfect', 'Perfectionist', 'Accept nothing but the best.', 'score.mods & 16384');
-insert into achievements (id, file, name, `desc`, cond) values (76, 'all-intro-hardrock', 'Rock Around The Clock', "You can\'t stop the rock.", 'score.mods & 16');
-insert into achievements (id, file, name, `desc`, cond) values (77, 'all-intro-doubletime', 'Time And A Half', "Having a right ol\' time. One and a half of them, almost.", 'score.mods & 64');
-insert into achievements (id, file, name, `desc`, cond) values (78, 'all-intro-flashlight', 'Are You Afraid Of The Dark?', "Harder than it looks, probably because it\'s hard to look.", 'score.mods & 1024');
+insert into achievements (id, file, name, `desc`, cond) values (76, 'all-intro-hardrock', 'Rock Around The Clock', 'You can''t stop the rock.', 'score.mods & 16');
+insert into achievements (id, file, name, `desc`, cond) values (77, 'all-intro-doubletime', 'Time And A Half', 'Having a right ol'' time. One and a half of them, almost.', 'score.mods & 64');
+insert into achievements (id, file, name, `desc`, cond) values (78, 'all-intro-flashlight', 'Are You Afraid Of The Dark?', 'Harder than it looks, probably because it''s hard to look.', 'score.mods & 1024');
 insert into achievements (id, file, name, `desc`, cond) values (79, 'all-intro-easy', 'Dial It Right Back', 'Sometimes you just want to take it easy.', 'score.mods & 2');
 insert into achievements (id, file, name, `desc`, cond) values (80, 'all-intro-nofail', 'Risk Averse', 'Safety nets are fun!', 'score.mods & 1');
 insert into achievements (id, file, name, `desc`, cond) values (81, 'all-intro-nightcore', 'Sweet Rave Party', 'Founded in the fine tradition of changing things that were just fine as they were.', 'score.mods & 512');

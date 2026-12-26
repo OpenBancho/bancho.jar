@@ -434,7 +434,13 @@ public final class TokenStore {
             String domain = App.server.enviromentConfig.getDomain();
 
             if (domain != null && !domain.isBlank()) {
-                return "." + domain.trim().toLowerCase(Locale.ROOT);
+                String normalized = domain.trim().toLowerCase(Locale.ROOT);
+                // Browsers reject Domain=.localhost and bare/IP domains (RFC 6265).
+                if (normalized.equals("localhost") || normalized.equals("127.0.0.1") || normalized.equals("::1")
+                        || !normalized.contains(".") || normalized.matches("\\d+\\.\\d+\\.\\d+\\.\\d+")) {
+                    return null;
+                }
+                return "." + normalized;
             }
         } catch (Exception e) {
             logger.warn("Could not read the configured domain; scoping cookies to the request host");

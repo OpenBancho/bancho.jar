@@ -114,7 +114,9 @@ public class Server {
         }
 
         executor.shutdown(); // Gracefully shutdown the executor service
-        app.stop(); // Gracefully stop the Javalin server
+        if (app != null) {
+            app.stop(); // Gracefully stop the Javalin server
+        }
 
         logger.info("Server stopped in <{} ms>", System.currentTimeMillis() - startTime);
 
@@ -133,7 +135,7 @@ public class Server {
             // cropped banner or a decent avatar weighs, and answers 413 before any
             // handler runs. The uploads have their own, tighter checks, so this
             // only has to be above the largest of them.
-            config.http.maxRequestSize = 8L * 1024 * 1024;
+            config.http.maxRequestSize = Math.max(8L, enviromentConfig.getBssMaxUploadSizeMb()) * 1024L * 1024L;
 
             config.concurrency.useVirtualThreads = true;
             config.requestLogger.http(new BanchoWebLogger());

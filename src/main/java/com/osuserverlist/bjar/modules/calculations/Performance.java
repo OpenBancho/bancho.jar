@@ -95,34 +95,40 @@ public class Performance {
 
         @Override
         public double calculate(Score s, byte[] mapData) {
-            Beatmap beatmap = Beatmap.fromBytes(mapData);
-            Ruleset ruleset = Ruleset.fromId(s.getMode());
-            var ppCalculator = PerformanceCalculatorFactory.create(Ruleset.fromId(s.getMode()));
-            var diffCalculator = DifficultyCalculatorFactory.create(ruleset, beatmap);
+            try (Beatmap beatmap = Beatmap.fromBytes(mapData);
+                 Ruleset ruleset = Ruleset.fromId(s.getMode());
+                 var ppCalculator = PerformanceCalculatorFactory.create(ruleset);
+                 var diffCalculator = DifficultyCalculatorFactory.create(ruleset, beatmap);
+                 ModsCollection mods = ModsCollection.create()) {
 
-            ScoreInfo scoreInfo = new ScoreInfo();
-            scoreInfo.setAccuracy(s.getAccuracy());
-            scoreInfo.setCountMiss(s.getNmiss());
-            scoreInfo.setMaxCombo(s.getMax_combo());
-            scoreInfo.setCountGreat(s.getN300());
-            scoreInfo.setCountOk(s.getN100());
-            scoreInfo.setCountMeh(s.getN50());
-            scoreInfo.setCountPerfect(s.getNgeki());
-            scoreInfo.setCountGood(s.getNkatu());
+                ScoreInfo scoreInfo = new ScoreInfo();
+                scoreInfo.setAccuracy(s.getAccuracy());
+                scoreInfo.setCountMiss(s.getNmiss());
+                scoreInfo.setMaxCombo(s.getMax_combo());
+                scoreInfo.setCountGreat(s.getN300());
+                scoreInfo.setCountOk(s.getN100());
+                scoreInfo.setCountMeh(s.getN50());
+                scoreInfo.setCountPerfect(s.getNgeki());
+                scoreInfo.setCountGood(s.getNkatu());
 
-            ModsCollection mods = ModsCollection.create();
+                for (String mod : Mods.convertMods(s.getMods())) {
+                    try (Mod m = Mod.create(mod)) {
+                        mods.add(m);
+                    }
+                }
 
-            for (String mod : Mods.convertMods(s.getMods()))
-                mods.add(Mod.create(mod));
+                try (Mod classic = Mod.create("CL")) {
+                    mods.add(classic);
+                }
 
-            mods.add(Mod.create("CL"));
+                DifficultyAttributes difficultyAttributes = diffCalculator.calculate(mods);
+                PerformanceAttributes attributes = ppCalculator.calculate(ruleset, beatmap, mods, scoreInfo,
+                        difficultyAttributes);
 
-            DifficultyAttributes difficultyAttributes = diffCalculator.calculate(mods);
-            PerformanceAttributes attributes = ppCalculator.calculate(ruleset, beatmap, mods, scoreInfo,
-                    difficultyAttributes);
-
-            beatmap.close();
-            return attributes.getTotal();
+                return attributes.getTotal();
+            } catch (Exception e) {
+                throw new RuntimeException("Failed to calculate native PP", e);
+            }
         }
     }
 

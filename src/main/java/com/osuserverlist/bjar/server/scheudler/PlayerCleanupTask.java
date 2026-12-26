@@ -24,17 +24,25 @@ public class PlayerCleanupTask implements Runnable {
 
     @Override
     public void run() {
-        Server server = App.server;
+        try {
+            Server server = App.server;
 
-        server.playerManager.getAllSessions().forEach(player -> {
-            if (player.isBot()) {
-                return;
-            }
+            server.playerManager.getAllSessions().forEach(player -> {
+                if (player.isBot()) {
+                    return;
+                }
 
-            disconnectInactivePlayer(server, player);
-            expireSilence(server, player);
-            expireSupporter(server, player);
-        });
+                try {
+                    disconnectInactivePlayer(server, player);
+                    expireSilence(server, player);
+                    expireSupporter(server, player);
+                } catch (Throwable t) {
+                    logger.error("PlayerCleanupTask failed for {}", player, t);
+                }
+            });
+        } catch (Throwable t) {
+            logger.error("PlayerCleanupTask failed", t);
+        }
     }
 
     private void disconnectInactivePlayer(Server server, Player player) {
@@ -82,6 +90,7 @@ public class PlayerCleanupTask implements Runnable {
         entity.setPrivileges(player.getServerPrivileges());
         entity.setDonorEnd(0);
         UserRepository.save(entity);
+        player.setDonorEnd(0);
 
         logger.info("Supporter expired for {}", player);
     }
