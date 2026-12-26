@@ -1,18 +1,14 @@
 package com.osuserverlist.bjar.handlers.osu.client;
 
-import java.util.concurrent.ThreadLocalRandom;
-
 import org.jetbrains.annotations.NotNull;
 
 import com.osuserverlist.bjar.App;
 import com.osuserverlist.bjar.Server;
 import com.osuserverlist.bjar.models.essentials.Player;
-import com.osuserverlist.bjar.models.osu.AntiCheatFlags.LastFMFlags;
 import com.osuserverlist.bjar.modules.main.WebEngine.Host;
 import com.osuserverlist.bjar.modules.main.WebEngine.HttpMethod;
 import com.osuserverlist.bjar.modules.main.WebEngine.Path;
-import com.osuserverlist.bjar.packets.server.ChatServerPackets.SendMessagePacket;
-import com.osuserverlist.bjar.packets.server.UtilServerPackets.NotificationPacket;
+import com.osuserverlist.bjar.plugin.OnlinePlayer;
 
 import io.javalin.http.Context;
 import io.javalin.http.Handler;
@@ -50,45 +46,7 @@ public class OsuLastFmHandler implements Handler {
 
         int flags = Integer.parseInt(flag.substring(1));
 
-        // HQ_ASSEMBLY | HQ_FILE
-        if ((flags & (LastFMFlags.HQ_ASSEMBLY | LastFMFlags.HQ_FILE)) != 0) {
-
-            server.playerManager.restrict(player);
-
-            player.sendPacket(new SendMessagePacket(server.botPlayer.getUsername(), "", player.getUsername(), server.botPlayer.getId()));
-            server.playerManager.disconnect(player);
-
-            ctx.result("-3");
-            return;
-        }
-
-        // REGISTRY_EDITS
-        if ((flags & LastFMFlags.REGISTRY_EDITS) != 0) {
-
-            // 1/32 chance
-            if (ThreadLocalRandom.current().nextInt(32) == 0) {
-
-                server.playerManager.restrict(player);
-
-                server.playerManager.disconnect(player);
-
-                ctx.result("-3");
-                return;
-            }
-
-            String message = "Hey!\n" +
-                    "It appears you have hq!osu's multiaccounting tool (relife) enabled.\n" +
-                    "This tool leaves a change in your registry that the osu! client can detect.\n" +
-                    "Please re-install relife and disable the program to avoid any restrictions.";
-
-            player.sendPacket(new NotificationPacket(message));
-
-            server.playerManager.disconnect(player);
-
-            ctx.result("-3");
-            return;
-        }
-
-        ctx.result("");
+        // What the flags mean is decided by plugins; "-3" tells the client to stop sending them.
+        ctx.result(server.plugins.clientFlags(new OnlinePlayer(player), flags) ? "-3" : "");
     }
 }

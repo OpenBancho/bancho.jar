@@ -19,3 +19,6 @@
 /logs/
 /.config/
 /bjar.*.log
+
+# Installed plugins
+/plugins/

@@ -140,9 +140,9 @@ public class ModerationCommands extends BanchoCommandHandler {
                 ? "Successfully restricted " + username + " for: " + reason
                 : "Successfully unrestricted " + username + " for: " + reason);
 
-        // Lifting a restriction the anti-cheat still enforces does not bring the player's scores back: say so.
+        // A plugin may have something to add, such as an anti-cheat that still refuses the player's scores.
         if (!restrict) {
-            String notice = com.osuserverlist.bjar.modules.anticheat.AnticheatClient.liftNotice(targetId, username);
+            String notice = session.server.plugins.unrestrictNotice(targetId, username);
             if (notice != null) {
                 session.sendAnswer(notice);
             }
