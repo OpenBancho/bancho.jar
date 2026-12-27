@@ -65,12 +65,4 @@ public class StatsRepository {
                 .orderBy("id.mode")
                 .findList();
     }
-
-    public static List<StatsEntity> findActiveByMode(int mode) {
-        return DB.find(StatsEntity.class)
-                .where()
-                .eq("id.mode", mode)
-                .gt("plays", 0)
-                .findList();
-    }
 }

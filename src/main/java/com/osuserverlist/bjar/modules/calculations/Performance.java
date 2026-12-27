@@ -4,19 +4,11 @@ import java.io.IOException;
 import java.util.concurrent.TimeUnit;
 
 import org.json.JSONObject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.osuserverlist.bjar.models.essentials.Score;
-import com.osuserverlist.bjar.models.osu.Mods;
-
-import io.github.nanamochi.osu_native.wrapper.attributes.difficulty.DifficultyAttributes;
-import io.github.nanamochi.osu_native.wrapper.attributes.performance.PerformanceAttributes;
-import io.github.nanamochi.osu_native.wrapper.factories.DifficultyCalculatorFactory;
-import io.github.nanamochi.osu_native.wrapper.factories.PerformanceCalculatorFactory;
-import io.github.nanamochi.osu_native.wrapper.objects.Beatmap;
-import io.github.nanamochi.osu_native.wrapper.objects.Mod;
-import io.github.nanamochi.osu_native.wrapper.objects.ModsCollection;
-import io.github.nanamochi.osu_native.wrapper.objects.Ruleset;
-import io.github.nanamochi.osu_native.wrapper.objects.ScoreInfo;
+import com.osuserverlist.bjar.modules.osu.OsuFileParser;
 
 import okhttp3.MediaType;
 import okhttp3.MultipartBody;
@@ -25,122 +17,121 @@ import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
 
+/** Calculates pp with the system that is active on this server. {@link PpSettings} keeps which one that is. */
 public class Performance {
-    private IPerformanceCalculator calculator;
+
+    private static final Logger logger = LoggerFactory.getLogger(Performance.class);
+
+    private volatile PpSystem system;
+    private volatile WebServicePerformanceCalculator webService;
 
     /**
-     * Loads the calculator implementation from an env-style string.
-     *
-     * Accepted formats:
-     *   "OSU_NATIVE"
-     *   "WEB_SERVICE@host:port"        (assumes http)
-     *   "WEB_SERVICE@https://host:port" (explicit scheme also fine)
+     * Takes the value of {@code PP_CALCULATOR}: {@code ROSU_PP} (always the newest rosu-pp), {@code OSU_NATIVE}, {@code ROSU_PP_2025},
+     * {@code OPPAI_NG} or {@code WEB_SERVICE@host:port}. Without one it is the default system.
      */
     public void loadCalculatorFromString(String provider) {
-        if (provider == null || provider.isBlank()) {
-            throw new IllegalArgumentException("Performance calculator provider string is empty");
+        String[] parts = provider == null ? new String[] { "" } : provider.strip().split("@", 2);
+        if (parts[0].isBlank()) {
+            system = PpSystem.DEFAULT;
+            return;
         }
-
-        String[] parts = provider.split("@", 2);
-        String type = parts[0].trim().toUpperCase();
-        String address = parts.length > 1 ? parts[1].trim() : null;
-
-        switch (type) {
-            case "OSU_NATIVE":
-                calculator = new OsuNativePerformanceCalculator();
-                break;
-            case "WEB_SERVICE":
-                if (address == null || address.isBlank()) {
-                    throw new IllegalArgumentException(
-                            "WEB_SERVICE provider requires an address, e.g. WEB_SERVICE@localhost:8080");
+        for (PpSystem candidate : PpSystem.values()) {
+            if (!candidate.envName.equalsIgnoreCase(parts[0].strip())) {
+                continue;
+            }
+            if (candidate == PpSystem.WEB_SERVICE) {
+                if (parts.length < 2 || parts[1].isBlank()) {
+                    throw new IllegalArgumentException("WEB_SERVICE needs an address, e.g. WEB_SERVICE@localhost:8080");
                 }
-                calculator = new WebServicePerformanceCalculator(address);
-                break;
-            default:
-                throw new IllegalArgumentException("Unknown performance calculator provider: " + provider);
+                webService = new WebServicePerformanceCalculator(parts[1].strip());
+            }
+            system = candidate;
+            return;
         }
+        throw new IllegalArgumentException("Unknown performance calculator provider: " + provider);
+    }
+
+    public PpSystem system() {
+        return system;
+    }
+
+    void use(PpSystem next) {
+        system = next;
+    }
+
+    /** Whether the system can be chosen. A web service needs its address in .env. */
+    public boolean offers(PpSystem candidate) {
+        return candidate == PpSystem.WEB_SERVICE ? webService != null : candidate.available();
     }
 
     /**
-     * Performance points for a play.
-     *
-     * <p>Returns zero when the .osu file could not be obtained. Every calculator
-     * behind this method parses the file first and would fail on empty input, so
-     * the check belongs here rather than in each caller.</p>
+     * Performance points for a play, or zero when there is no beatmap file or the play cannot be calculated.
      */
     public double calculate(Score score, byte[] mapData) {
-        if (calculator == null) {
+        try {
+            return calculateOrFail(score, mapData);
+        } catch (Exception e) {
+            logger.warn("The pp of a play in mode <{}> with mods <{}> could not be calculated", score.getMode(), score.getMods(), e);
+            return 0.0;
+        }
+    }
+
+    /** Like {@link #calculate}, for a caller that would rather keep the old pp than store a zero. */
+    public double calculateOrFail(Score score, byte[] mapData) throws Exception {
+        PpSystem active = system;
+        if (active == null) {
             throw new IllegalStateException("Performance calculator has not been loaded");
         }
-
         if (mapData == null || mapData.length == 0) {
             return 0.0;
         }
+        // Like in lazer.jar, plays in osu!(lazer) do not go to the web service. It would not know what their mods are set to.
+        if (active == PpSystem.WEB_SERVICE && score.getLazerScore() <= 0) {
+            return webService.calculate(score, mapData);
+        }
+        return active.calculate(play(score), mapData);
+    }
 
-        return calculator.calculate(score, mapData);
+    /** What a play without misses would give. */
+    public double calculate(int mode, int mods, double accuracy, byte[] mapData) {
+        if (system == PpSystem.WEB_SERVICE) {
+            Score score = new Score();
+            score.setMode(mode);
+            score.setMods(mods);
+            score.setAccuracy(accuracy);
+            OsuFileParser.ParsedBeatmap beatmap = OsuFileParser.parse(mapData);
+            score.setMax_combo(beatmap.getMaxCombo());
+            score.setN300(beatmap.getObjectCount());
+            return webService.calculate(score, mapData);
+        }
+        try {
+            return system.calculate(PpPlay.withAccuracy(vanilla(mode), mods, accuracy), mapData);
+        } catch (Exception e) {
+            logger.warn("The pp for an accuracy of <{}> could not be calculated", accuracy, e);
+            return 0.0;
+        }
+    }
+
+    static PpPlay play(Score score) {
+        boolean lazer = score.getLazerScore() > 0;
+        // The database rounds the accuracy. For osu!(stable) it follows from the hits, for osu!(lazer) also from slider ends.
+        double accuracy = lazer ? score.getAccuracy() : AccuracyCalculator.calculateAccuracy(score);
+        return new PpPlay(vanilla(score.getMode()), score.getMods(), lazer ? PpPlay.parseMods(score.getLazerMods()) : null, lazer,
+                accuracy, score.getMax_combo(), score.getN300(), score.getN100(), score.getN50(), score.getNmiss(),
+                score.getNgeki(), score.getNkatu(), lazer ? 0 : score.getScore());
+    }
+
+    /** Relax and Autopilot have numbers of their own, 4 to 6 and 8. */
+    private static int vanilla(int mode) {
+        return Math.floorMod(mode, 4);
     }
 
     public String getCalculatorClassName() {
-        if (calculator == null) {
-            return null;
-        }
-        return calculator.getClass().getSimpleName();
+        return system == null ? null : system.label();
     }
 
     public static interface IPerformanceCalculator {
         public double calculate(Score score, byte[] mapData);
-    }
-
-    public class OsuNativePerformanceCalculator implements IPerformanceCalculator {
-
-        @Override
-        public double calculate(Score s, byte[] mapData) {
-            try (Beatmap beatmap = Beatmap.fromBytes(mapData);
-                 Ruleset ruleset = Ruleset.fromId(s.getMode());
-                 var ppCalculator = PerformanceCalculatorFactory.create(ruleset);
-                 var diffCalculator = DifficultyCalculatorFactory.create(ruleset, beatmap);
-                 ModsCollection mods = ModsCollection.create()) {
-
-                ScoreInfo scoreInfo = new ScoreInfo();
-                scoreInfo.setAccuracy(s.getAccuracy());
-                scoreInfo.setCountMiss(s.getNmiss());
-                scoreInfo.setMaxCombo(s.getMax_combo());
-                scoreInfo.setCountGreat(s.getN300());
-                scoreInfo.setCountOk(s.getN100());
-                scoreInfo.setCountMeh(s.getN50());
-                scoreInfo.setCountPerfect(s.getNgeki());
-                scoreInfo.setCountGood(s.getNkatu());
-
-                for (String mod : Mods.convertMods(s.getMods())) {
-                    if ("SV2".equals(mod) || "RX".equals(mod) || "AP".equals(mod)) {
-                        continue;
-                    }
-                    try (Mod m = Mod.create(mod)) {
-                        mods.add(m);
-                    }
-                }
-
-                // Only force Classic for stable scores; lazer scores keep their own rules.
-                if (s.getLazerScore() <= 0) {
-                    try (Mod classic = Mod.create("CL")) {
-                        mods.add(classic);
-                    }
-                }
-
-                DifficultyAttributes difficultyAttributes = diffCalculator.calculate(mods);
-                PerformanceAttributes attributes = ppCalculator.calculate(ruleset, beatmap, mods, scoreInfo,
-                        difficultyAttributes);
-
-                return attributes.getTotal();
-            } catch (Exception e) {
-                if (Mods.hasMod(s.getMods(), Mods.ScoreV2)
-                        || Mods.hasMod(s.getMods(), Mods.Relax)
-                        || Mods.hasMod(s.getMods(), Mods.Relax2)) {
-                    return 0.0;
-                }
-                throw new RuntimeException("Failed to calculate native PP", e);
-            }
-        }
     }
 
     public class WebServicePerformanceCalculator implements IPerformanceCalculator {
@@ -218,10 +209,5 @@ public class Performance {
                 throw new RuntimeException("Failed to reach PP service at " + endpoint, e);
             }
         }
-    }
-
-    public enum PerformanceCalculatorProvider {
-        WEB_SERVICE,
-        OSU_NATIVE;
     }
 }

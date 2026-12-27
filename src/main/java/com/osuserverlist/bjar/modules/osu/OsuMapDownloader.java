@@ -24,6 +24,11 @@ public final class OsuMapDownloader {
             .readTimeout(Duration.ofSeconds(30))
             .build();
 
+    /** Whether {@link #downloadMap} finds the file without asking another server. */
+    public static boolean isStored(long mapId) {
+        return BeatmapSubmissionService.isLocalId(mapId) || Files.exists(MAP_DIRECTORY.resolve(mapId + ".osu"));
+    }
+
     public static byte[] downloadMap(long mapId) {
         Path mapFile = MAP_DIRECTORY.resolve(mapId + ".osu");
 

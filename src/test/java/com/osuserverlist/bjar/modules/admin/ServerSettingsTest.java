@@ -52,8 +52,8 @@ class ServerSettingsTest {
         refused("{\"welcomeMessage\":null}");
         refused("{\"welcomeMessage\":{\"botMessage\":\"a\\nb\"}}");
         refused("{\"stable\":{\"directSearch\":\"file:///etc/passwd\"}}");
-        refused("{\"stable\":{\"maxUploadMb\":0}}");
-        refused("{\"stable\":{\"maxPendingSets\":-1}}");
+        refused("{\"both\":{\"maxUploadMb\":0}}");
+        refused("{\"both\":{\"maxPendingSets\":-1}}");
         refused("{\"stable\":{\"maxClientAgeDays\":-1}}");
         refused("{\"scoreRestoreDays\":0}");
         refused("{\"scoreRestoreDays\":3651}");
@@ -68,20 +68,42 @@ class ServerSettingsTest {
     void theServersBehaviourCanBeChanged() throws Exception {
         ServerConfiguration base = new ServerConfiguration();
         base.setStable(new ServerConfiguration.Stable());
-        base.getStable().setRegistration(true);
+        base.setBoth(new ServerConfiguration.Shared());
+        base.getBoth().setRegistration(true);
         base.getStable().setDirectSearch("https://example.com/search");
 
         ServerConfiguration changed = ServerSettings.merge(base, new ObjectMapper().readTree("""
-                {"stable":{"irc":true,"maxPendingSets":3},"lazer":{"clientMode":"strict"},
+                {"both":{"maxPendingSets":3},"stable":{"irc":true},"lazer":{"clientMode":"strict"},
                  "botStatuses":[{"actionStatus":"WATCHING","details":"the stars"}]}"""), true);
         ServerSettings.validate(changed);
-        assertTrue(changed.getStable().isRegistration());
+        assertTrue(changed.getBoth().isRegistration());
         assertTrue(changed.getStable().isIrc());
         assertEquals("https://example.com/search", changed.getStable().getDirectSearch());
-        assertEquals(3, changed.getStable().getMaxPendingSets());
+        assertEquals(3, changed.getBoth().getMaxPendingSets());
         assertEquals("strict", changed.getLazer().getClientMode());
         assertEquals("the stars", changed.getBotStatuses().get(0).getDetails());
         assertFalse(base.getStable().isIrc());
+    }
+
+    @Test
+    void whatWasSavedForStableAloneMovesToBoth() throws Exception {
+        var saved = new ObjectMapper().readTree("""
+                {"stable":{"registration":true,"irc":true,"directDownload":"https://a.example/d","supporterDirect":true,"maxPendingSets":3},
+                 "lazer":{"clientMode":"strict","directDownload":"https://b.example/d"}}""");
+        ServerConfiguration base = new ServerConfiguration();
+        base.setBoth(new ServerConfiguration.Shared());
+        base.getBoth().setMaxUploadMb(50);
+
+        assertTrue(ServerSettings.moveShared(saved));
+        ServerConfiguration settings = ServerSettings.merge(base, saved, false);
+        assertTrue(settings.getBoth().isRegistration());
+        assertTrue(settings.getBoth().isSupporterDirect());
+        assertEquals("https://a.example/d", settings.getBoth().getDirectDownload());
+        assertEquals(3, settings.getBoth().getMaxPendingSets());
+        assertEquals(50, settings.getBoth().getMaxUploadMb());
+        assertTrue(settings.getStable().isIrc());
+        assertEquals("strict", settings.getLazer().getClientMode());
+        assertFalse(ServerSettings.moveShared(saved));
     }
 
     /** A newer version may have saved a setting this one does not know. */

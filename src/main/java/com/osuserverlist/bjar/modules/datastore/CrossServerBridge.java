@@ -195,6 +195,11 @@ public final class CrossServerBridge {
         publish(encodeUserSilence(userId, until));
     }
 
+    /** lazer.jar would find it in the database, but only half a minute later. */
+    public static void publishPpSystem(String id) {
+        publish(MAPPER.createObjectNode().put("type", "pp_system").put("system", id).toString());
+    }
+
     public static void publishServerAlert(String message) {
         publish(encodeServerAlert(message));
     }

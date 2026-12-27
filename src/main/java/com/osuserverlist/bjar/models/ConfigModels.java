@@ -84,22 +84,28 @@ public class ConfigModels {
         private int scoreRestoreDays = 30;
 
         // Not part of server.toml: these start with the values of .env and presence.toml, see ServerSettings.start.
+        private Shared both;
         private Stable stable;
         private Lazer lazer;
         private List<PresenceConfiguration.PresenceInfo> botStatuses;
 
-        /** How this server behaves. */
+        /** What this server and lazer.jar both follow. */
         @Data
-        public static class Stable {
+        public static class Shared {
             private boolean registration;
-            private boolean helpByMessage;
-            private boolean irc;
-            private String directSearch = "";
             private String directDownload = "";
             private boolean supporterDirect;
             private boolean beatmapSubmission;
             private int maxPendingSets = 10;
             private int maxUploadMb = 100;
+        }
+
+        /** How this server behaves. */
+        @Data
+        public static class Stable {
+            private boolean helpByMessage;
+            private boolean irc;
+            private String directSearch = "";
             /** How many days osu! may be behind its newest version; 0 lets in every version. */
             private int maxClientAgeDays = 0;
         }
@@ -110,7 +116,6 @@ public class ConfigModels {
             /** strict, nonstrict or empty. */
             private String clientMode = "";
             private String directSearch = "";
-            private String directDownload = "";
         }
 
         @Data

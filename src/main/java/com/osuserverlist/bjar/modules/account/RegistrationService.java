@@ -19,6 +19,7 @@ import com.osuserverlist.bjar.models.database.StatsEntity;
 import com.osuserverlist.bjar.models.database.StatsId;
 import com.osuserverlist.bjar.models.database.UserEntity;
 import com.osuserverlist.bjar.models.osu.Privileges;
+import com.osuserverlist.bjar.modules.main.GeoLocation;
 import com.osuserverlist.bjar.repos.StatsRepository;
 import com.osuserverlist.bjar.repos.UserRepository;
 
@@ -142,11 +143,12 @@ public final class RegistrationService {
      * verified the captcha first: nothing is checked again here except that the
      * name and the email are still free.
      *
+     * @param ip     where the player signs up from, for the flag on the profile
      * @param errors filled with the reason when the name or email is taken
      * @return the new user, or null when nothing was created
      */
     public static UserEntity create(String username, String email, String password,
-            Map<String, List<String>> errors) {
+            String ip, Map<String, List<String>> errors) {
 
         String name = username.trim();
         String address = email.trim();
@@ -161,6 +163,13 @@ public final class RegistrationService {
             logger.error("Failed to retrieve last insert ID for user: {}", name);
             addError(errors, "database", "An error occurred while creating the account. Please try again.");
             return null;
+        }
+
+        // osu!(lazer) has no other moment for it: only osu!(stable) looks the country up at login.
+        String country = GeoLocation.countryOf(ip);
+        if (!country.equals("xx")) {
+            user.setCountry(country);
+            UserRepository.save(user);
         }
 
         bootstrap(user);

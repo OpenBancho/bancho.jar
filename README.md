@@ -105,7 +105,10 @@ Notes:
 
 This project builds upon the work of several open-source projects and contributors. We'd like to thank:
 
-- **[7mochi](https://github.com/7mochi)** for developing **[osu-native-jar](https://github.com/7mochi/osu-native-jar)** and **[osz2.jar](https://github.com/7mochi/osz2.jar)**.
+- **[7mochi](https://github.com/7mochi)** for developing **[osu-native-jar](https://github.com/7mochi/osu-native-jar)**, **[rosu-pp-jar](https://github.com/7mochi/rosu-pp-jar)** and **[osz2.jar](https://github.com/7mochi/osz2.jar)**.
+- **[MaxOhn](https://github.com/MaxOhn)** for **[rosu-pp](https://github.com/MaxOhn/rosu-pp)**, in Java through **[rosu-pp-java](https://github.com/OpenBancho/rosu-pp-java)**.
+- **[Francesco149](https://github.com/Francesco149)** for **[koohii](https://github.com/Francesco149/koohii)**, the Java edition of oppai-ng.
+- **[ip-location-db](https://github.com/sapics/ip-location-db)** for the free location files.
 - **[Lekuruu](https://github.com/Lekuruu)** for maintaining the excellent **[bancho-documentation](https://github.com/Lekuruu/bancho-documentation)**.
 - **[osuAkatsuki](https://github.com/osuAkatsuki)** and the **[bancho.py](https://github.com/osuAkatsuki/bancho.py)** project, whose database schema and parts of the server logic served as a foundation for this project (heavily modified).
 - **[ekgame](https://github.com/ekgame)** for creating **[bancho-api](https://github.com/ekgame/bancho-api)**, the first Java Bancho implementation, which inspired parts of this project.

@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.osuserverlist.bjar.App;
 import com.osuserverlist.bjar.Server;
 import com.osuserverlist.bjar.Server.ServerConfig;
@@ -20,6 +21,7 @@ import com.osuserverlist.bjar.models.ConfigModels.PresenceConfiguration;
 import com.osuserverlist.bjar.models.ConfigModels.PresenceConfiguration.PresenceInfo;
 import com.osuserverlist.bjar.models.ConfigModels.ServerConfiguration;
 import com.osuserverlist.bjar.models.ConfigModels.ServerConfiguration.Lazer;
+import com.osuserverlist.bjar.models.ConfigModels.ServerConfiguration.Shared;
 import com.osuserverlist.bjar.models.ConfigModels.ServerConfiguration.Stable;
 import com.osuserverlist.bjar.modules.osu.ClientVersions;
 
@@ -62,16 +64,18 @@ public final class ServerSettings {
     public static void start(Server server) {
         ServerConfig env = server.enviromentConfig;
         Stable stable = new Stable();
-        stable.setRegistration(env.isIngameRegistrationEnabled());
+        Shared both = new Shared();
+        both.setRegistration(env.isIngameRegistrationEnabled());
         stable.setHelpByMessage(env.isOnlySendHelpDm());
         stable.setIrc(env.isIrcEnabled());
         stable.setDirectSearch(Objects.requireNonNullElse(env.getSearchEndpoint(), ""));
-        stable.setDirectDownload(Objects.requireNonNullElse(env.getDlEndpoint(), ""));
-        stable.setSupporterDirect(env.isDonorOnlyDirect());
-        stable.setBeatmapSubmission(env.isBssEnabled());
-        stable.setMaxPendingSets(env.getBssMaxPendingSets());
-        stable.setMaxUploadMb(env.getBssMaxUploadSizeMb());
+        both.setDirectDownload(Objects.requireNonNullElse(env.getDlEndpoint(), ""));
+        both.setSupporterDirect(env.isDonorOnlyDirect());
+        both.setBeatmapSubmission(env.isBssEnabled());
+        both.setMaxPendingSets(env.getBssMaxPendingSets());
+        both.setMaxUploadMb(env.getBssMaxUploadSizeMb());
 
+        server.config.setBoth(both);
         server.config.setStable(stable);
         server.config.setLazer(new Lazer());
         server.config.setBotStatuses(PresenceConfiguration.load().getPresenceInfos());
@@ -82,16 +86,17 @@ public final class ServerSettings {
     /** The rest of the server asks the environment for these, at the moment it needs them. */
     private static void apply(Server server) {
         ServerConfig env = server.enviromentConfig;
+        Shared both = server.config.getBoth();
         Stable stable = server.config.getStable();
-        env.setIngameRegistrationEnabled(stable.isRegistration());
+        env.setIngameRegistrationEnabled(both.isRegistration());
         env.setOnlySendHelpDm(stable.isHelpByMessage());
         env.setIrcEnabled(stable.isIrc());
         env.setSearchEndpoint(stable.getDirectSearch());
-        env.setDlEndpoint(stable.getDirectDownload());
-        env.setDonorOnlyDirect(stable.isSupporterDirect());
-        env.setBssEnabled(stable.isBeatmapSubmission());
-        env.setBssMaxPendingSets(stable.getMaxPendingSets());
-        env.setBssMaxUploadSizeMb(stable.getMaxUploadMb());
+        env.setDlEndpoint(both.getDirectDownload());
+        env.setDonorOnlyDirect(both.isSupporterDirect());
+        env.setBssEnabled(both.isBeatmapSubmission());
+        env.setBssMaxPendingSets(both.getMaxPendingSets());
+        env.setBssMaxUploadSizeMb(both.getMaxUploadMb());
         ClientVersions.allow(stable.getMaxClientAgeDays());
     }
 
@@ -99,11 +104,51 @@ public final class ServerSettings {
     public static ServerConfiguration load(ServerConfiguration defaults) {
         try {
             SqlRow row = DB.sqlQuery("SELECT `value` FROM `server_settings` WHERE `name` = 'game'").findOne();
-            return row == null ? defaults : merge(defaults, MAPPER.readTree(row.getString("value")), false);
+            if (row == null) {
+                return defaults;
+            }
+            JsonNode saved = MAPPER.readTree(row.getString("value"));
+            boolean moved = moveShared(saved);
+            ServerConfiguration settings = merge(defaults, saved, false);
+            if (moved) {
+                // lazer.jar reads the row too and looks for them in the new place.
+                write(settings);
+            }
+            return settings;
         } catch (Exception e) {
             logger.error("The saved server settings could not be read, using server.toml", e);
             return defaults;
         }
+    }
+
+    /**
+     * Moves what an earlier version saved for bancho.jar alone, although lazer.jar followed most of it.
+     *
+     * @return whether there was something to move
+     */
+    static boolean moveShared(JsonNode saved) {
+        if (saved.has("both") || !(saved.path("stable") instanceof ObjectNode stable)) {
+            return false;
+        }
+        ObjectNode both = MAPPER.createObjectNode();
+        for (String name : List.of("registration", "directDownload", "supporterDirect", "beatmapSubmission", "maxPendingSets", "maxUploadMb")) {
+            JsonNode value = stable.remove(name);
+            if (value != null) {
+                both.set(name, value);
+            }
+        }
+        String download = saved.path("lazer").path("directDownload").asText("");
+        if (both.path("directDownload").asText("").isEmpty() && !download.isEmpty()) {
+            both.put("directDownload", download);
+        }
+        ((ObjectNode) saved).set("both", both);
+        return true;
+    }
+
+    private static void write(ServerConfiguration settings) {
+        DB.sqlUpdate("REPLACE INTO `server_settings` (`name`, `value`) VALUES ('game', :value)")
+                .setParameter("value", MAPPER.valueToTree(settings).toString())
+                .execute();
     }
 
     /** Changes the fields that are in {@code changes} and keeps the others. */
@@ -111,9 +156,7 @@ public final class ServerSettings {
         ServerConfiguration next = merge(App.server.config, changes, true);
         validate(next);
 
-        DB.sqlUpdate("REPLACE INTO `server_settings` (`name`, `value`) VALUES ('game', :value)")
-                .setParameter("value", MAPPER.valueToTree(next).toString())
-                .execute();
+        write(next);
         App.server.config = next;
         apply(App.server);
         App.server.updateIrc();
@@ -170,6 +213,9 @@ public final class ServerSettings {
             throw new Invalid("Removed scores can be kept for 1 to 3650 days.");
         }
 
+        if (settings.getBoth() != null) {
+            validate(settings.getBoth());
+        }
         if (settings.getStable() != null) {
             validate(settings.getStable());
         }
@@ -181,15 +227,18 @@ public final class ServerSettings {
         }
     }
 
-    private static void validate(Stable stable) throws Invalid {
-        address("The osu!direct search", stable.getDirectSearch());
-        address("The osu!direct download", stable.getDirectDownload());
-        if (stable.getMaxPendingSets() < 0 || stable.getMaxPendingSets() > 1000) {
+    private static void validate(Shared both) throws Invalid {
+        address("The beatmap download", both.getDirectDownload());
+        if (both.getMaxPendingSets() < 0 || both.getMaxPendingSets() > 1000) {
             throw new Invalid("A mapper can have 0 to 1000 pending beatmaps.");
         }
-        if (stable.getMaxUploadMb() < 1 || stable.getMaxUploadMb() > 500) {
+        if (both.getMaxUploadMb() < 1 || both.getMaxUploadMb() > 500) {
             throw new Invalid("A beatmap upload can have 1 to 500 MB.");
         }
+    }
+
+    private static void validate(Stable stable) throws Invalid {
+        address("The osu!direct search", stable.getDirectSearch());
         if (stable.getMaxClientAgeDays() < 0 || stable.getMaxClientAgeDays() > 3650) {
             throw new Invalid("osu! can be 1 to 3650 days behind its newest version.");
         }
@@ -197,7 +246,6 @@ public final class ServerSettings {
 
     private static void validate(Lazer lazer) throws Invalid {
         address("The beatmap search of osu!lazer", lazer.getDirectSearch());
-        address("The beatmap download of osu!lazer", lazer.getDirectDownload());
         if (!List.of("", "strict", "nonstrict").contains(lazer.getClientMode())) {
             throw new Invalid("There is no such client mode.");
         }

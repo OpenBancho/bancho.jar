@@ -11,6 +11,8 @@ import com.osuserverlist.bjar.modules.main.WebEngine.Host;
 import com.osuserverlist.bjar.modules.main.WebEngine.HttpMethod;
 import com.osuserverlist.bjar.modules.main.WebEngine.Path;
 
+import com.osuserverlist.bjar.modules.util.ClientIp;
+
 import io.javalin.http.Context;
 import io.javalin.http.Handler;
 import lombok.AllArgsConstructor;
@@ -72,7 +74,7 @@ public class IngameRegistrationHandler implements Handler {
         }
 
         if (isFinalSubmission) {
-            String regKey = "ip:" + com.osuserverlist.bjar.modules.util.ClientIp.of(ctx);
+            String regKey = "ip:" + ClientIp.of(ctx);
 
             if (REGISTER_LIMIT.isBlocked(regKey)) {
                 ctx.status(429).result("too_many_requests");
@@ -80,7 +82,7 @@ public class IngameRegistrationHandler implements Handler {
             }
 
             REGISTER_LIMIT.record(regKey);
-            RegistrationService.create(username, email, password, errors);
+            RegistrationService.create(username, email, password, ClientIp.of(ctx), errors);
 
             if (!errors.isEmpty()) {
                 ctx.status(400).json(Map.of("form_error",

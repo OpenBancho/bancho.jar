@@ -20,7 +20,8 @@ import com.osuserverlist.bjar.modules.main.Application.BuildInfo;
 import com.osuserverlist.bjar.modules.main.Logging.LoggerConfiguration;
 import com.osuserverlist.bjar.modules.osu.BeatmapSubmissionService;
 import com.osuserverlist.bjar.modules.osu.BssStorage;
-import com.osuserverlist.bjar.modules.recalc.RecalcRunnable;
+import com.osuserverlist.bjar.modules.calculations.PpSettings;
+import com.osuserverlist.bjar.modules.recalc.Recalculation;
 
 import io.github.cdimascio.dotenv.Dotenv;
 
@@ -83,21 +84,15 @@ public class App {
         com.osuserverlist.bjar.modules.account.ClientExclusivity.clearBancho();
 
         if (args.length > 0 && args[0].equalsIgnoreCase("--recalc")) {
-            boolean force = false;
-            if (args.length > 1 && args[1].equalsIgnoreCase("--force")) {
-                force = true;
-            }
-
             try {
                 Files.createDirectories(Path.of("data/maps"));
             } catch (IOException e) {
                 logger.error("Failed to create data/maps directory", e);
             }
-            App.server.performance.loadCalculatorFromString(dotenv.get("PP_CALCULATOR"));
+            PpSettings.start(App.server.performance, dotenv.get("PP_CALCULATOR"));
 
             try {
-                RecalcRunnable recalcRunnable = new RecalcRunnable(force);
-                recalcRunnable.run();
+                Recalculation.runHere();
             } finally {
                 App.server.executor.shutdownNow();
                 database.shutdown();

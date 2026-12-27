@@ -12,7 +12,7 @@ import com.osuserverlist.bjar.modules.calculations.AccuracyCalculator;
 import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
 import com.osuserverlist.bjar.modules.packets.BanchoPacketWriter;
 import com.osuserverlist.bjar.modules.packets.ServerPacketEngine.ServerPackets;
-import com.osuserverlist.bjar.modules.recalc.RecalcRunnable;
+import com.osuserverlist.bjar.modules.admin.AdminActions;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.SendMessagePacket;
 import com.osuserverlist.bjar.packets.server.UserServerPackets.UserQuitHandler;
 import com.osuserverlist.bjar.packets.server.UserServerPackets.UserQuitPacket;
@@ -235,7 +235,7 @@ class Wave1CoreTest {
     void modeSevenIsSeededAndRecalculated() {
         int[] expected = { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
         assertArrayEquals(expected, RegistrationService.GAME_MODES_TO_SEED);
-        assertArrayEquals(expected, RecalcRunnable.MODES);
+        assertEquals(expected.length, AdminActions.MODE_COUNT);
     }
 
     @Test

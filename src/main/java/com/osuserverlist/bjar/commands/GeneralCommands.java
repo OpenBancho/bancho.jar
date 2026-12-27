@@ -9,7 +9,6 @@ import java.util.stream.Collectors;
 import com.osuserverlist.bjar.commands.MultiplayerCommands.MultiplayerCommandInfo;
 import com.osuserverlist.bjar.models.database.BeatmapEntity;
 import com.osuserverlist.bjar.models.essentials.Player;
-import com.osuserverlist.bjar.models.essentials.Score;
 import com.osuserverlist.bjar.models.osu.Mods;
 import com.osuserverlist.bjar.modules.main.Commands;
 import com.osuserverlist.bjar.modules.main.Commands.BanchoCommand;
@@ -75,7 +74,7 @@ public class GeneralCommands extends BanchoCommandHandler {
         session.sendAnswer(String.format("Selected beatmap: %s",
                 BeatmapEntity.toEmbed(beatmapId, setId, artist, title, version)));
 
-        session.sendAnswer(calculatePpBreakdown(sender, beatmap, mapData, mods, session));
+        session.sendAnswer(calculatePpBreakdown(sender, mapData, mods, session));
 
     }
 
@@ -83,19 +82,12 @@ public class GeneralCommands extends BanchoCommandHandler {
      * Builds a "PP | 100% - x.xx | 95% - x.xx | ..." breakdown from 100% down to
      * 80% accuracy.
      */
-    private String calculatePpBreakdown(Player sender, OsuFileParser.ParsedBeatmap beatmap, byte[] mapData,
+    private String calculatePpBreakdown(Player sender, byte[] mapData,
             int mods, Session session) {
 
         StringBuilder breakdown = new StringBuilder("PP | ");
         for (int acc = 100; acc >= 80; acc -= 5) {
-            Score score = new Score();
-            score.setMode(sender.getGameMode());
-            score.setAccuracy(acc / 100.0);
-            score.setMax_combo(beatmap.getMaxCombo());
-            score.setN300(beatmap.getObjectCount());
-            score.setMods(mods);
-
-            double pp = session.server.performance.calculate(score, mapData);
+            double pp = session.server.performance.calculate(sender.getGameMode(), mods, acc / 100.0, mapData);
             breakdown.append(String.format("%d%% - %.2f | ", acc, pp));
         }
         breakdown.setLength(breakdown.length() - 3); // trim trailing " | "

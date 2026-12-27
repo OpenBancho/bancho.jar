@@ -21,6 +21,8 @@ import com.osuserverlist.bjar.modules.main.WebEngine;
 import com.osuserverlist.bjar.modules.main.WebEngine.Host;
 import com.osuserverlist.bjar.modules.main.WebEngine.Path;
 
+import com.osuserverlist.bjar.modules.util.ClientIp;
+
 import io.javalin.http.Context;
 import io.javalin.http.Handler;
 import io.javalin.openapi.HttpMethod;
@@ -101,7 +103,7 @@ public final class RegisterHandler implements Handler {
             return;
         }
 
-        Captcha.Result captcha = Captcha.verify(params.get(Captcha.field()), com.osuserverlist.bjar.modules.util.ClientIp.of(ctx));
+        Captcha.Result captcha = Captcha.verify(params.get(Captcha.field()), ClientIp.of(ctx));
 
         if (!captcha.isSuccess()) {
             ctx.status(400).json(Map.of(
@@ -117,7 +119,7 @@ public final class RegisterHandler implements Handler {
             return;
         }
 
-        UserEntity user = RegistrationService.create(username, email, password, errors);
+        UserEntity user = RegistrationService.create(username, email, password, ClientIp.of(ctx), errors);
 
         if (user == null) {
             reject(ctx, errors);
@@ -125,7 +127,7 @@ public final class RegisterHandler implements Handler {
         }
 
         TokenStore.TokenPair pair = TokenStore.issue(user.getId(), user.getName(),
-                user.getPrivileges(), params.get("scope"), params.get("client_id"), com.osuserverlist.bjar.modules.util.ClientIp.of(ctx));
+                user.getPrivileges(), params.get("scope"), params.get("client_id"), ClientIp.of(ctx));
 
         if (pair == null) {
             // The account is real, only the login could not be handed over. The
@@ -141,7 +143,7 @@ public final class RegisterHandler implements Handler {
         }
 
         logger.info("Registered <{}>({}) from <{}> through the API (scope: {})",
-                user.getName(), user.getId(), com.osuserverlist.bjar.modules.util.ClientIp.of(ctx), pair.getScope());
+                user.getName(), user.getId(), ClientIp.of(ctx), pair.getScope());
 
         ctx.header("Cache-Control", "no-store");
         ctx.header("Pragma", "no-cache");

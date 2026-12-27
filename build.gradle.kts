@@ -14,6 +14,11 @@ version = "1.1.6-SNAPSHOT"
 repositories {
     mavenCentral()
     maven("https://jitpack.io")
+    ivy("https://github.com/OpenBancho/rosu-pp-java/releases/download") {
+        patternLayout { artifact("v[revision]/[module]-[revision].[ext]") }
+        metadataSources { artifact() }
+        content { includeModule("com.osuserverlist", "rosu-pp-java") }
+    }
 }
 
 java {
@@ -40,6 +45,10 @@ val ebeanVersion = "19.2.0"
 val jedisVersion = "7.5.3"
 val ousuApiVersion = "2.1"
 val osuNativeJarVersion = "0.0.9"
+// The newest rosu-pp. The older one in rosu-pp-jar is a pp system of its own.
+val rosuPpJavaVersion = "2026.7.3"
+val rosuPpJarVersion = "0.2.0"
+val koohiiVersion = "2.1.0"
 val osz2Version = "0.0.3"
 val bcprovVersion = "1.84"
 val kotlinVersion = "2.3.21"
@@ -89,7 +98,11 @@ dependencies {
 
     implementation("org.bouncycastle:bcprov-jdk18on:$bcprovVersion")
 
+    // The pp systems, see modules/calculations/PpSystem. lazer.jar needs the same versions.
     implementation("io.github.7mochi:osu-native-jar:$osuNativeJarVersion")
+    implementation("com.osuserverlist:rosu-pp-java:$rosuPpJavaVersion")
+    implementation("io.github.7mochi:rosu-pp-jar:$rosuPpJarVersion")
+    implementation("com.github.francesco149:koohii:$koohiiVersion")
 
     // OSZ2 reader/writer, used by the Beatmap Submission System
     implementation("io.github.7mochi:osz2:$osz2Version")
@@ -165,6 +178,7 @@ tasks.jar {
 
     manifest {
         attributes["Main-Class"] = "com.osuserverlist.bjar.App"
+        attributes["Enable-Native-Access"] = "ALL-UNNAMED"
         attributes["Class-Path"] = configurations.runtimeClasspath.get()
             .files.joinToString(" ") { "lib/${it.name}" }
     }
@@ -181,6 +195,7 @@ tasks.shadowJar {
 
     manifest {
         attributes["Main-Class"] = "com.osuserverlist.bjar.App"
+        attributes["Enable-Native-Access"] = "ALL-UNNAMED"
     }
 }
 

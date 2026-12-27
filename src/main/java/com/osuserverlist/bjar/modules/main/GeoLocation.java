@@ -1,10 +1,7 @@
 package com.osuserverlist.bjar.modules.main;
 
-import java.io.File;
 import java.io.IOException;
-import java.net.InetAddress;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
+import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 
 import org.slf4j.Logger;
@@ -14,9 +11,6 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.LoadingCache;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.maxmind.geoip2.DatabaseReader;
-import com.maxmind.geoip2.model.CityResponse;
-import com.maxmind.geoip2.record.Location;
 
 import lombok.Value;
 import okhttp3.OkHttpClient;
@@ -40,7 +34,9 @@ public class GeoLocation {
     }
 
     public static enum ProviderType {
+        /** Asks ip-api.com, which then learns the address of every player. */
         IPAPI,
+        /** A file on this server, see {@link GeoDatabase}. */
         MAXMIND
     }
 
@@ -58,11 +54,22 @@ public class GeoLocation {
                 GeoLocation.provider = new CachingGeoProvider(new IPAPIProvider());
                 break;
             case "MAXMIND":
-                GeoLocation.provider = new CachingGeoProvider(new MaxMindProvider());
+                GeoLocation.provider = new CachingGeoProvider(new GeoDatabase(Path.of("data"), databaseUrl()).start());
                 break;
             default:
                 throw new IllegalArgumentException("Unknown provider: " + provider);
         }
+    }
+
+    private static String databaseUrl() {
+        String override = System.getProperty("GEO_DB_URL");
+        return override == null || override.isBlank() ? System.getenv("GEO_DB_URL") : override;
+    }
+
+    /** @return the country as two small letters, xx when it is not known */
+    public static String countryOf(String ip) {
+        GeoResponse found = provider == null ? UNKNOWN : provider.getCountryCode(ip);
+        return Country.getById(found.getCountryId()).name().toLowerCase(java.util.Locale.ROOT);
     }
 
     /**
@@ -86,7 +93,8 @@ public class GeoLocation {
 
         @Override
         public GeoResponse getCountryCode(String ip) {
-            return cache.get(ip);
+            GeoResponse found = cache.get(ip);
+            return found == null ? UNKNOWN : found;
         }
     }
 
@@ -122,97 +130,6 @@ public class GeoLocation {
                 logger.warn("Failed to fetch country code for {}: {}", ip, e.getMessage());
             }
             return UNKNOWN;
-        }
-    }
-
-    public static class MaxMindProvider implements GeoProvider {
-
-        private static final String DEFAULT_DB_URL =
-                "https://github.com/Skiddle-ID/geoip2-mirror/releases/download/20260605/GeoLite2-City.mmdb";
-
-        private static String resolveDbUrl() {
-            String override = System.getProperty("GEO_DB_URL");
-            if (override == null || override.isBlank()) {
-                override = System.getenv("GEO_DB_URL");
-            }
-            return (override != null && !override.isBlank()) ? override.trim() : DEFAULT_DB_URL;
-        }
-
-        private static final String DB_URL = resolveDbUrl();
-
-        // Where the mmdb file is cached on disk between runs.
-        private static final File DB_FILE = new File("data/", "GeoLite2-City.mmdb");
-
-        private final DatabaseReader reader;
-
-        public MaxMindProvider() {
-            DatabaseReader loaded = null;
-            try {
-                ensureDatabaseDownloaded();
-                loaded = new DatabaseReader.Builder(DB_FILE).build();
-            } catch (IOException e) {
-                logger.warn("MaxMind database unavailable ({}); geolocation will fall back to XX", e.getMessage());
-            }
-            this.reader = loaded;
-        }
-
-        private static final OkHttpClient HTTP = new OkHttpClient();
-
-        private static void ensureDatabaseDownloaded() throws IOException {
-            if (DB_FILE.exists() && DB_FILE.length() > 0) return;
-
-            logger.info("Downloading GeoLite2-City.mmdb...");
-
-            File tmp = File.createTempFile("GeoLite2-City", ".part", DB_FILE.getParentFile());
-
-            try (Response response = HTTP.newCall(new Request.Builder().url(DB_URL).build()).execute()) {
-                if (!response.isSuccessful() || response.body() == null) {
-                    throw new IOException("Download failed: HTTP " + response.code());
-                }
-
-                Files.copy(response.body().byteStream(), tmp.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                Files.move(tmp.toPath(), DB_FILE.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            } finally {
-                tmp.delete();
-            }
-
-            logger.info("GeoLite2-City.mmdb downloaded.");
-        }
-
-        @Override
-        public GeoResponse getCountryCode(String ip) {
-            return fetch(ip);
-        }
-
-        private GeoResponse fetch(String ip) {
-            if (reader == null) {
-                return UNKNOWN;
-            }
-            try {
-                InetAddress address = InetAddress.getByName(ip);
-                if (address.isLoopbackAddress() || address.isSiteLocalAddress() || address.isAnyLocalAddress()) {
-                    return UNKNOWN;
-                }
-
-                CityResponse response = reader.city(address);
-
-                String isoCode = response.country().isoCode();
-                if (isoCode == null) {
-                    return UNKNOWN;
-                }
-
-                Location location = response.location();
-                float lat = location.latitude() != null
-                        ? location.latitude().floatValue() : 0f;
-                float lon = location.longitude() != null
-                        ? location.longitude().floatValue() : 0f;
-
-                int countryId = Country.getIndexByCode(isoCode);
-                return new GeoResponse(countryId < 0 ? 0 : countryId, lat, lon);
-            } catch (Exception e) {
-                logger.warn("Failed to resolve geolocation for " + ip, e);
-                return UNKNOWN;
-            }
         }
     }
 

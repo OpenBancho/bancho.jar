@@ -15,6 +15,7 @@ import com.osuserverlist.bjar.modules.account.MailSettings;
 import com.osuserverlist.bjar.modules.admin.ScoreRemovals;
 import com.osuserverlist.bjar.modules.admin.ServerSettings;
 import com.osuserverlist.bjar.modules.calculations.Performance;
+import com.osuserverlist.bjar.modules.calculations.PpSettings;
 import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
 import com.osuserverlist.bjar.modules.irc.IrcGateway;
 import com.osuserverlist.bjar.modules.irc.IrcServer;
@@ -101,9 +102,8 @@ public class Server {
 
         Commands.finalizeCommandRegistration();
 
-        performance.loadCalculatorFromString(enviromentConfig.getPerformanceCalculator());
+        PpSettings.start(performance, enviromentConfig.getPerformanceCalculator());
         GeoLocation.loadProviderFromString(enviromentConfig.getGeoProvider());
-        logger.info("Using <{}> as PerformanceCalculator", performance.getCalculatorClassName());
 
         app = configureJavalin();
 

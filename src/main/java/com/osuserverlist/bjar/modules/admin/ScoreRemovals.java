@@ -406,6 +406,19 @@ public final class ScoreRemovals {
         return null;
     }
 
+    /** Another play of the player on the same beatmap is the one that counts now. */
+    public static void replaceBest(int userId, int mode, long oldBest, long newBest) {
+        try (Transaction transaction = DB.beginTransaction()) {
+            StatsEntity stats = lockStats(userId, mode);
+            count(stats, scoreRow(oldBest), -1);
+            count(stats, scoreRow(newBest), 1);
+            ScoreRepository.updateStatus(oldBest, 1);
+            ScoreRepository.updateStatus(newBest, 2);
+            DB.update(stats);
+            transaction.commit();
+        }
+    }
+
     /** After a removal came back there can be two best scores on a beatmap: the restored one and one set since. */
     private static void keepBetterOnes(StatsEntity stats, int userId, int mode, int removal) {
         List<String> maps = DB.sqlQuery("SELECT `map_md5` FROM `scores` WHERE `userid` = :user AND `mode` = :mode AND `status` = 2"

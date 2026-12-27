@@ -431,24 +431,6 @@ public final class ScoreRepository {
         return affected;
     }
 
-    public static List<ScoreEntity> getRankedScoresByMode(int mode) {
-        return DB.find(ScoreEntity.class)
-                .where()
-                .eq("status", 2)
-                .eq("mode", mode)
-                .orderBy("pp desc")
-                .findList();
-    }
-
-    public static void updatePp(long scoreId, double pp) {
-        DB.find(ScoreEntity.class)
-                .where()
-                .idEq(scoreId)
-                .asUpdate()
-                .set("pp", (float) pp)
-                .update();
-    }
-
     /**
      * Tells whether the given player already submitted a score carrying this
      * checksum since the given moment.

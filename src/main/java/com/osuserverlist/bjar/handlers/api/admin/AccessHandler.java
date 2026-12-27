@@ -119,6 +119,10 @@ public final class AccessHandler implements Handler {
 
         actions.addAll(com.osuserverlist.bjar.App.server.plugins.staffActions(priv));
 
+        if (admin || developer) {
+            sections.add("performance");
+        }
+
         if (developer) {
             sections.add("server");
 

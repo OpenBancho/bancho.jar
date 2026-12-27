@@ -43,6 +43,8 @@ public class Score {
     private double accuracy = 0.0;
     private String checksum = "";
     private long lazerScore = 0L;
+    /** The mods as osu!(lazer) sent them, with their settings; null for osu!(stable). */
+    private String lazerMods;
 
     public static Score fromEntity(ScoreEntity scoreEntity, BeatmapEntity beatmap) {
         Score s = new Score();
@@ -67,6 +69,7 @@ public class Score {
         s.setPp(scoreEntity.getPp() != null ? scoreEntity.getPp() : 0.0);
         s.setAccuracy(scoreEntity.getAcc());
         s.setLazerScore(scoreEntity.getLazerScore() != null ? scoreEntity.getLazerScore() : 0L);
+        s.setLazerMods(scoreEntity.getLazerMods());
 
         return s;
     }
