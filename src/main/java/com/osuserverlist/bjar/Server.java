@@ -22,6 +22,7 @@ import com.osuserverlist.bjar.modules.main.Commands;
 import com.osuserverlist.bjar.modules.main.GeoLocation;
 import com.osuserverlist.bjar.modules.main.WebEngine;
 import com.osuserverlist.bjar.modules.main.WebEngine.BanchoWebLogger;
+import com.osuserverlist.bjar.modules.osu.ClientVersions;
 import com.osuserverlist.bjar.modules.osu.OsuAPIHandler;
 import com.osuserverlist.bjar.modules.packets.ClientPacketEngine.ClientPacketRegistry;
 import com.osuserverlist.bjar.modules.packets.ServerPacketEngine;
@@ -79,6 +80,7 @@ public class Server {
         // and a repeat within the same day just overwrites its own row.
         executor.scheduleAtFixedRate(new RankSnapshotTask(), 30, 6 * 60 * 60, TimeUnit.SECONDS);
 
+        executor.scheduleWithFixedDelay(ClientVersions::refresh, 1, 1, TimeUnit.HOURS);
         executor.scheduleWithFixedDelay(new MapsetRefreshTask(), 60, 5 * 60, TimeUnit.SECONDS);
 
         Player botPlayer = playerManager.getBotPlayer(1);

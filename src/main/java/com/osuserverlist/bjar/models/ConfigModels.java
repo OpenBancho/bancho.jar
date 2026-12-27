@@ -97,6 +97,8 @@ public class ConfigModels {
             private boolean beatmapSubmission;
             private int maxPendingSets = 10;
             private int maxUploadMb = 100;
+            /** How many days osu! may be behind its newest version; 0 lets in every version. */
+            private int maxClientAgeDays = 0;
         }
 
         /** How lazer.jar behaves. Empty leaves it to the .env of lazer.jar. */

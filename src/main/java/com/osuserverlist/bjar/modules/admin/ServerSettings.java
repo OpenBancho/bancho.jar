@@ -21,6 +21,7 @@ import com.osuserverlist.bjar.models.ConfigModels.PresenceConfiguration.Presence
 import com.osuserverlist.bjar.models.ConfigModels.ServerConfiguration;
 import com.osuserverlist.bjar.models.ConfigModels.ServerConfiguration.Lazer;
 import com.osuserverlist.bjar.models.ConfigModels.ServerConfiguration.Stable;
+import com.osuserverlist.bjar.modules.osu.ClientVersions;
 
 import io.ebean.DB;
 import io.ebean.SqlRow;
@@ -91,6 +92,7 @@ public final class ServerSettings {
         env.setBssEnabled(stable.isBeatmapSubmission());
         env.setBssMaxPendingSets(stable.getMaxPendingSets());
         env.setBssMaxUploadSizeMb(stable.getMaxUploadMb());
+        ClientVersions.allow(stable.getMaxClientAgeDays());
     }
 
     /** @return the saved settings on top of {@code defaults}, or just those when nothing (readable) was saved */
@@ -183,6 +185,9 @@ public final class ServerSettings {
         }
         if (stable.getMaxUploadMb() < 1 || stable.getMaxUploadMb() > 500) {
             throw new Invalid("A beatmap upload can have 1 to 500 MB.");
+        }
+        if (stable.getMaxClientAgeDays() < 0 || stable.getMaxClientAgeDays() > 3650) {
+            throw new Invalid("osu! can be 1 to 3650 days behind its newest version.");
         }
     }
 

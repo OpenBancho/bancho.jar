@@ -54,6 +54,7 @@ class ServerSettingsTest {
         refused("{\"stable\":{\"directSearch\":\"file:///etc/passwd\"}}");
         refused("{\"stable\":{\"maxUploadMb\":0}}");
         refused("{\"stable\":{\"maxPendingSets\":-1}}");
+        refused("{\"stable\":{\"maxClientAgeDays\":-1}}");
         refused("{\"stable\":{\"port\":1}}");
         refused("{\"lazer\":{\"clientMode\":\"off\"}}");
         refused("{\"botStatuses\":[{\"actionStatus\":\"EDITING\",\"details\":\" \"}]}");

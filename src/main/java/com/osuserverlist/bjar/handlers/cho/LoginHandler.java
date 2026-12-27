@@ -24,6 +24,7 @@ import com.osuserverlist.bjar.modules.main.Application.BuildInfo;
 import com.osuserverlist.bjar.modules.main.GeoLocation;
 import com.osuserverlist.bjar.modules.main.GeoLocation.Country;
 import com.osuserverlist.bjar.modules.main.GeoLocation.GeoResponse;
+import com.osuserverlist.bjar.modules.osu.ClientVersions;
 import com.osuserverlist.bjar.modules.osu.OsuVersionParser;
 import com.osuserverlist.bjar.modules.packets.BanchoPacketWriter;
 import com.osuserverlist.bjar.modules.packets.ServerPacketEngine;
@@ -123,6 +124,13 @@ public class LoginHandler {
         if (EmailVerification.blocks(userEntity)) {
             EmailVerification.sendLink(userEntity);
             sendLoginRefusal(ctx, EmailVerification.message(userEntity));
+            return;
+        }
+
+        String versionRefusal = ClientVersions.refusal(loginResponse.getBuildName());
+        if (versionRefusal != null) {
+            logger.info("Login of <{}> refused: {} is too old or unknown", userEntity.getName(), loginResponse.getBuildName());
+            sendLoginRefusal(ctx, versionRefusal);
             return;
         }
 
