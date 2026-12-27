@@ -17,6 +17,8 @@ import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelInfoPacket
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelJoinSuccessPacket;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelRevokedPacket;
 import com.osuserverlist.bjar.packets.server.SpectateServerPackets.*;
+import com.osuserverlist.bjar.server.LazerPlayer;
+import com.osuserverlist.bjar.packets.server.UtilServerPackets.NotificationPacket;
 
 public class SpectatePackets {
 
@@ -58,7 +60,16 @@ public class SpectatePackets {
         Server server = App.server;
 
         Player newHost = server.playerManager.getById(targetUserId);
-        if (newHost == null || newHost == player) {
+        if (newHost == null) {
+            LazerPlayer inLazer = server.lazerPlayers.getById(targetUserId);
+            if (inLazer != null) {
+                leaveHost(player);
+                player.sendPacket(new NotificationPacket(inLazer.getUsername()
+                        + " plays osu!(lazer). Players of the other game cannot be watched."));
+            }
+            return true;
+        }
+        if (newHost == player) {
             return true;
         }
 

@@ -4,6 +4,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 
 import com.osuserverlist.bjar.commands.MultiplayerCommands.MultiplayerCommandInfo;
@@ -93,6 +94,16 @@ public class GeneralCommands extends BanchoCommandHandler {
         breakdown.setLength(breakdown.length() - 3); // trim trailing " | "
 
         return breakdown.toString();
+    }
+
+    @BanchoCommand(name = "!roll", category = CommandCategory.FUN, description = "Rolls a number from 0 to 100, or to the one you name.")
+    public void roll(Player sender, Session session, String[] args) {
+        int highest = 100;
+        if (args.length > 0 && args[0].matches("[0-9]{1,9}") && Integer.parseInt(args[0]) > 0) {
+            highest = Integer.parseInt(args[0]);
+        }
+        int points = ThreadLocalRandom.current().nextInt(highest + 1);
+        session.sendAnswer(sender.getUsername() + " rolls " + points + (points == 1 ? " point" : " points"));
     }
 
     @BanchoCommand(name = "!help", category = CommandCategory.GENERAL, description = "Lists all available commands with their descriptions.", isHidden = true)

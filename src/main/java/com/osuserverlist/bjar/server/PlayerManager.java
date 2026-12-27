@@ -146,6 +146,7 @@ public class PlayerManager {
 
             if (gameClientLeft) {
                 ClientExclusivity.markBanchoOffline(player.getId());
+                SharedActivity.forget(player.getId());
             }
         }
 

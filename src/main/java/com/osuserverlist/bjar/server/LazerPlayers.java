@@ -14,9 +14,11 @@ import org.slf4j.LoggerFactory;
 import com.osuserverlist.bjar.models.database.StatsEntity;
 import com.osuserverlist.bjar.models.database.UserEntity;
 import com.osuserverlist.bjar.models.essentials.ModeStats;
+import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.modules.account.ClientExclusivity;
 import com.osuserverlist.bjar.modules.account.RegistrationService;
 import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
+import com.osuserverlist.bjar.modules.main.Commands;
 import com.osuserverlist.bjar.modules.main.GeoLocation.Country;
 import com.osuserverlist.bjar.modules.packets.ServerPacketEngine.ServerPacket;
 import com.osuserverlist.bjar.models.osu.Privileges;
@@ -50,8 +52,9 @@ public final class LazerPlayers implements Runnable {
         this.sessions = sessions;
     }
 
+    /** Without those who appear offline. */
     public Collection<LazerPlayer> getAll() {
-        return players.values();
+        return players.values().stream().filter(p -> !p.isHidden()).toList();
     }
 
     public LazerPlayer getById(int id) {
@@ -67,13 +70,13 @@ public final class LazerPlayers implements Runnable {
     @Override
     public synchronized void run() {
         try {
-            sync(ClientExclusivity.getLazerOnlineIds());
+            sync(ClientExclusivity.getLazerOnlineIds(), SharedActivity.ofLazer());
         } catch (RuntimeException e) {
             logger.warn("Could not update the players of lazer: {}", e.getMessage());
         }
     }
 
-    private void sync(Set<Integer> online) {
+    private void sync(Set<Integer> online, Map<Integer, SharedActivity> activities) {
         Set<Integer> here = new HashSet<>();
         for (int id : online) {
             // Tournament clients and IRC may be open next to lazer. Those already show the player as online.
@@ -84,9 +87,9 @@ public final class LazerPlayers implements Runnable {
 
         for (int id : List.copyOf(players.keySet())) {
             if (!here.contains(id)) {
-                players.remove(id);
+                LazerPlayer gone = players.remove(id);
                 loaded.remove(id);
-                if (sessions.getById(id) == null) {
+                if (sessions.getById(id) == null && !gone.isHidden()) {
                     tellEverybody(new UserQuitPacket(id));
                 }
             }
@@ -94,23 +97,81 @@ public final class LazerPlayers implements Runnable {
 
         long now = System.currentTimeMillis();
         for (int id : here) {
+            SharedActivity activity = activities.getOrDefault(id, SharedActivity.NOTHING);
+            LazerPlayer before = players.get(id);
             Long last = loaded.get(id);
-            if (last != null && now - last < REFRESH_MS) {
+            boolean refresh = last == null || now - last >= REFRESH_MS;
+            if (!refresh && (before == null || before.activity.equals(activity))) {
                 continue;
             }
-            loaded.put(id, now);
 
-            LazerPlayer player = load(id);
-            if (player == null) {
+            LazerPlayer player = before;
+            if (refresh) {
+                loaded.put(id, now);
+                player = load(id);
+                if (player == null) {
+                    if (players.remove(id) != null && !before.isHidden()) {
+                        tellEverybody(new UserQuitPacket(id));
+                    }
+                    continue;
+                }
+                if (before != null) {
+                    player.setLastNpBeatmapId(before.getLastNpBeatmapId());
+                    player.setLastNpBeatmapSetId(before.getLastNpBeatmapSetId());
+                }
+            }
+
+            boolean wasShown = before != null && !before.isHidden();
+            player.activity = activity;
+            activity.applyTo(player);
+            player.setHidden(SharedActivity.HIDDEN.equals(activity.kind()));
+            players.put(id, player);
+            if (before == null) {
+                deliverMail(player);
+            }
+            if (player.isHidden()) {
+                if (wasShown) {
+                    tellEverybody(new UserQuitPacket(id));
+                }
                 continue;
             }
-            boolean isNew = players.put(id, player) == null;
-            if (isNew) {
+            if (!wasShown) {
                 tellEverybody(new UserPresencePacket(player));
-                deliverMail(player);
             }
             tellEverybody(new UserStatsPacket(player));
         }
+    }
+
+    /**
+     * Runs what a player wrote in lazer if it is a command. The answers go to the channel, or to the player when it was a private message.
+     *
+     * @param target the channel, or the name of the bot
+     */
+    public void runCommand(int userId, String message, String target, Set<Player> receivers) {
+        boolean isCommand = message.startsWith("!");
+        if (!isCommand && !message.startsWith("\u0001ACTION")) {
+            return;
+        }
+        LazerPlayer player = players.get(userId);
+        if (player == null) {
+            // They wrote before the list was updated.
+            run();
+            player = players.get(userId);
+        }
+        if (player == null) {
+            return;
+        }
+        if (!isCommand) {
+            Commands.processNp(player, message);
+            return;
+        }
+        // Their rights may have changed since the list was updated.
+        UserEntity user = UserRepository.findById(userId);
+        if (user == null || !Privileges.hasAny(user.getPrivileges(), Privileges.UNRESTRICTED)) {
+            return;
+        }
+        player.setServerPrivileges(user.getPrivileges());
+        Commands.processCommand(player, message, target, receivers);
     }
 
     private void tellEverybody(ServerPacket packet) {

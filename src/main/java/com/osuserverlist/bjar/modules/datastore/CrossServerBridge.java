@@ -1,6 +1,7 @@
 package com.osuserverlist.bjar.modules.datastore;
 
 import java.util.List;
+import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -141,6 +142,7 @@ public final class CrossServerBridge {
                         p.sendPacket(packet);
                     }
                 });
+                runCommand(server, userId, message, channelName, channel.getPlayers());
             }
             case "private_message" -> {
                 if (!SOURCE.equals(event.path("source").asText(""))) {
@@ -241,6 +243,17 @@ public final class CrossServerBridge {
         publish(node.toString());
     }
 
+    /** Not on the thread of the bridge: a command may take a while, and the chat has to go on. */
+    private static void runCommand(Server server, int userId, String message, String target, Set<Player> receivers) {
+        Thread.ofVirtual().name("lazer-command").start(() -> {
+            try {
+                server.lazerPlayers.runCommand(userId, message, target, receivers);
+            } catch (RuntimeException e) {
+                logger.error("A command from lazer failed: {}", message, e);
+            }
+        });
+    }
+
     /** From lazer, which has checked already that neither of the two blocks the other. */
     private static void receivePrivateMessage(Server server, int userId, String username, int targetId, String message) {
         if (userId <= 0 || targetId <= 0 || username.isEmpty() || message.isEmpty()) {
@@ -255,6 +268,7 @@ public final class CrossServerBridge {
             return;
         }
         if (target.isBot()) {
+            runCommand(server, userId, message, target.getUsername(), Set.of());
             return;
         }
         if (target.isFriendOnlyDms() && !target.getFriends().contains(userId)) {

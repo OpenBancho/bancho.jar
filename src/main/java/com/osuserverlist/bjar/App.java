@@ -82,6 +82,7 @@ public class App {
         redis.connect();
 
         com.osuserverlist.bjar.modules.account.ClientExclusivity.clearBancho();
+        com.osuserverlist.bjar.server.SharedActivity.forgetAll();
 
         if (args.length > 0 && args[0].equalsIgnoreCase("--recalc")) {
             try {

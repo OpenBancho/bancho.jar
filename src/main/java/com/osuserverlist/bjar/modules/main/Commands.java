@@ -19,6 +19,7 @@ import org.slf4j.LoggerFactory;
 
 import com.osuserverlist.bjar.App;
 import com.osuserverlist.bjar.Server;
+import com.osuserverlist.bjar.models.database.BeatmapEntity;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
 import com.osuserverlist.bjar.models.osu.Privileges;
@@ -28,9 +29,12 @@ import com.osuserverlist.bjar.plugin.PluginHost;
 
 import io.github.classgraph.ClassGraph;
 import lombok.AllArgsConstructor;
+import com.osuserverlist.bjar.repos.BeatmapRepository;
+import com.osuserverlist.bjar.server.LazerPlayer;
 
 public class Commands {
     private static Logger logger = LoggerFactory.getLogger(BanchoCommandHandler.class);
+    private static final Pattern LAZER_NP = Pattern.compile("^\u0001ACTION is [a-z ]+ \\[https?://[^ /]+/b/(\\d{1,10}) ");
     private static Map<String, CommandInfo> commandMap = new HashMap<>();
 
     @Retention(RetentionPolicy.RUNTIME)
@@ -48,8 +52,13 @@ public class Commands {
         public Server server;
         private Set<Player> recievers;
         private String target;
+        private Player sender;
 
         public void sendAnswer(String message) {
+            if (sender instanceof LazerPlayer && !target.startsWith("#")) {
+                sendAnswerAsDm(sender, message);
+                return;
+            }
             for (Player player : recievers) {
                 player.sendPacket(new SendMessagePacket(server.botPlayer.getUsername(), message, target,
                         server.botPlayer.getId()));
@@ -83,7 +92,7 @@ public class Commands {
 
         Server server = App.server;
         CommandInfo commandInfo = Commands.getCommand(commandName);
-        Session session = new Session(server, recievers, target);
+        Session session = new Session(server, recievers, target, sender);
 
         if (commandInfo == null) {
             session.sendAnswer("Unknown command: " + commandName + " use !help for a list of commands");
@@ -95,6 +104,11 @@ public class Commands {
             return;
         }
 
+        if (sender instanceof LazerPlayer && commandInfo.name.equals("!mp")) {
+            session.sendAnswer("Rooms of osu!(stable) cannot be managed from osu!(lazer). Use the room settings in the game.");
+            return;
+        }
+
         String[] args = new String[command.length - 1];
         System.arraycopy(command, 1, args, 0, args.length);
 
@@ -102,6 +116,16 @@ public class Commands {
     }
 
     public static void processNp(Player sender, String message) {
+        // osu!(lazer) links the difficulty alone.
+        Matcher single = LAZER_NP.matcher(message);
+        if (single.find()) {
+            long beatmapId = Long.parseLong(single.group(1));
+            BeatmapEntity beatmap = BeatmapRepository.findById(beatmapId);
+            sender.setLastNpBeatmapId(beatmapId);
+            sender.setLastNpBeatmapSetId(beatmap == null ? 0 : beatmap.getSetId());
+            return;
+        }
+
         Pattern pattern = Pattern.compile("beatmapsets/(\\d+)#/(\\d+)");
         Matcher matcher = pattern.matcher(message);
 

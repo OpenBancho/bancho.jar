@@ -18,6 +18,8 @@ import com.osuserverlist.bjar.modules.packets.ClientPacketEngine.ClientPackets;
 import com.osuserverlist.bjar.packets.BanchoPacket;
 import com.osuserverlist.bjar.packets.server.UserServerPackets.UserPresencePacket;
 import com.osuserverlist.bjar.packets.server.UserServerPackets.UserStatsPacket;
+import com.osuserverlist.bjar.server.LazerPlayer;
+import com.osuserverlist.bjar.server.SharedActivity;
 
 public class UserStatsPresencePackets {
 
@@ -26,7 +28,11 @@ public class UserStatsPresencePackets {
     /** In this client or in lazer. */
     private static Player online(int id) {
         Player here = App.server.playerManager.getById(id);
-        return here != null ? here : App.server.lazerPlayers.getById(id);
+        if (here != null) {
+            return here;
+        }
+        LazerPlayer inLazer = App.server.lazerPlayers.getById(id);
+        return inLazer == null || inLazer.isHidden() ? null : inLazer;
     }
 
     @ClientPacket(ClientPackets.USER_PRESENCE_REQUEST)
@@ -133,6 +139,7 @@ public class UserStatsPresencePackets {
             for (Player onlinePlayer : App.server.playerManager.getAllSessions()) {
                 onlinePlayer.sendPacket(new UserStatsPacket(player));
             }
+            SharedActivity.publish(player);
         }
 
         WebSpectate.onAction(player);
