@@ -92,7 +92,8 @@ public final class RegistrationService {
     }
 
     private static void validateUsername(String username, Map<String, List<String>> errors) {
-        String value = username == null ? "" : username;
+        // Spaces around it are cut off when the account is made, so they do not count here either.
+        String value = username == null ? "" : username.trim();
 
         if (!USERNAME_PATTERN.matcher(value).matches()) {
             addError(errors, FIELD_USERNAME, "Must be "
@@ -207,7 +208,7 @@ public final class RegistrationService {
             return false;
         }
 
-        if (existing.getName().equalsIgnoreCase(username)) {
+        if (safeNameOf(username).equals(existing.getSafeName())) {
             addError(errors, FIELD_USERNAME, "Username is already taken.");
         }
 

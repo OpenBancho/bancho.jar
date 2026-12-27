@@ -28,11 +28,12 @@ public final class UserRepository {
                 .findOne();
     }
 
+    /** By the safe name, which has to be unique: "a b" and "a_b" are the same player. */
     public static UserEntity findByNameOrEmail(String name, String email) {
         List<UserEntity> matches = DB.find(UserEntity.class)
                 .where()
                 .or()
-                    .eq("name", name)
+                    .eq("safeName", RegistrationService.safeNameOf(name))
                     .eq("email", email)
                 .endOr()
                 .setMaxRows(1)

@@ -208,8 +208,13 @@ public class OsuSubmitModularHandler implements Handler {
         scoreEntity.setMods(s.getMods());
         // The client reports the finish time for a pass and the fail time
         // for a fail, both in milliseconds. This is what the playtime of
-        // the player is built from.
-        s.setTimeElapsed(s.isPassed() ? submitResponse.getScoreTime() : submitResponse.getFailTime());
+        // the player is built from. Older versions leave the finish time out,
+        // so a pass counts as the length of the map there.
+        int finishTime = submitResponse.getScoreTime();
+        if (finishTime <= 0 && beatmap.getTotalLength() != null) {
+            finishTime = beatmap.getTotalLength() * 1000;
+        }
+        s.setTimeElapsed(s.isPassed() ? finishTime : submitResponse.getFailTime());
 
         scoreEntity.setTimeElapsed(s.getTimeElapsed());
         scoreEntity.setPlayTime(LocalDateTime.now());
