@@ -21,11 +21,13 @@ FROM eclipse-temurin:25-jre
 
 WORKDIR /app
 
+# The last line is for the replay video of the front page: ffmpeg does not start without these.
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         netcat-openbsd \
         libicu78 \
         fontconfig fonts-dejavu-core libfreetype6 \
+        libva-drm2 libxcb1 libxcb-shm0 libasound2t64 libpulse0 \
     && rm -rf /var/lib/apt/lists/*
 
 RUN mkdir -p logs .config data
