@@ -19,7 +19,6 @@ import com.osuserverlist.bjar.modules.packets.ClientPacketEngine.ClientPacket;
 import com.osuserverlist.bjar.modules.packets.ClientPacketEngine.ClientPackets;
 import com.osuserverlist.bjar.packets.BanchoPacket;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchTransferHostPacket;
-import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchUpdatePacket;
 
 /** Multiplayer slot, readiness, team, host, lock, beatmap status, and mod packet handlers. */
 public class MatchSlotPackets {
@@ -56,33 +55,8 @@ public class MatchSlotPackets {
         if (match == null) return true;
 
         int slotId = reader.readInt();
-        if (slotId < 0 || slotId >= Match.MAX_SLOTS) return true;
-
-        MatchSlot targetSlot = match.getSlots()[slotId];
-        if (targetSlot.getStatus() != (byte) SlotStatus.OPEN.value) return true;
-
-        MatchSlot currentSlot = null;
-        for (MatchSlot slot : match.getSlots()) {
-            if (slot.getPlayerId() == player.getId()) {
-                currentSlot = slot;
-                break;
-            }
-        }
-        if (currentSlot == null) return true;
-
-        targetSlot.setPlayerId(currentSlot.getPlayerId());
-        targetSlot.setStatus(currentSlot.getStatus());
-        targetSlot.setTeam(currentSlot.getTeam());
-        targetSlot.setMods(currentSlot.getMods());
-        targetSlot.setLoaded(currentSlot.isLoaded());
-        targetSlot.setSkipped(currentSlot.isSkipped());
-
-        currentSlot.setPlayerId(0);
-        currentSlot.setStatus((byte) SlotStatus.OPEN.value);
-        currentSlot.setTeam((byte) 0);
-        currentSlot.setMods(0);
-        currentSlot.setLoaded(false);
-        currentSlot.setSkipped(false);
+        Integer currentSlot = match.getSlotIndex(player);
+        if (currentSlot == null || !match.move(currentSlot, slotId)) return true;
 
         match.enqueUpdate();
         return true;
@@ -204,8 +178,7 @@ public class MatchSlotPackets {
         if (slot.getPlayerId() != 0) {
             Player p = server.playerManager.getById(slot.getPlayerId());
             if (p != null) {
-                server.matchManager.leaveMatch(match, p);
-                p.sendPacket(new MatchUpdatePacket(match));
+                server.matchManager.kick(match, p);
             } else {
                 slot.reset();
             }

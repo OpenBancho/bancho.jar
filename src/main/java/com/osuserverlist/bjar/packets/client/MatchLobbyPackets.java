@@ -13,7 +13,6 @@ import com.osuserverlist.bjar.models.essentials.Channel;
 import com.osuserverlist.bjar.models.essentials.Match;
 import com.osuserverlist.bjar.models.essentials.MatchSlot;
 import com.osuserverlist.bjar.models.essentials.Player;
-import com.osuserverlist.bjar.models.osu.match.MatchTeams;
 import com.osuserverlist.bjar.models.osu.match.SlotStatus;
 import com.osuserverlist.bjar.modules.packets.BanchoPacketReader;
 import com.osuserverlist.bjar.modules.packets.ClientPacketEngine.ClientPacket;
@@ -58,22 +57,8 @@ public class MatchLobbyPackets {
             return true;
         }
 
-        App.server.matchManager.add(match);
-
-        String channelName = "#multi_" + match.getMatchId();
-        Channel matchChannel = Channel.builder()
-                .id(channelName)
-                .name(channelName)
-                .alias("#multiplayer")
-                .description("Multiplayer lobby for match " + match.getMatchId() + ".")
-                .autoJoin(false)
-                .readPriv(0)
-                .writePriv(0)
-                .visible(false)
-                .build();
-
-        App.server.channelManager.add(matchChannel);
-        App.server.channelManager.forceJoinChannel(channelName, player);
+        Channel matchChannel = App.server.matchManager.open(match);
+        App.server.channelManager.forceJoinChannel(matchChannel.getName(), player);
         player.setMatch(match);
 
         int freeSlot = match.getFreeSlot();
@@ -182,19 +167,7 @@ public class MatchLobbyPackets {
             playerMatch.setBeatmapName(match.getBeatmapName());
         }
 
-        if (playerMatch.getTeamType() != match.getTeamType()) {
-            byte defaultTeam = switch (match.getTeamType()) {
-                case HEAT_TO_HEAD, TAG_COOP -> MatchTeams.NEUTRAL.byteValue;
-                default -> MatchTeams.RED.byteValue;
-            };
-            for (MatchSlot slot : playerMatch.getSlots()) {
-                if (slot.getPlayerId() != 0) {
-                    slot.setTeam(defaultTeam);
-                }
-            }
-            playerMatch.setTeamType(match.getTeamType());
-        }
-
+        playerMatch.changeTeamType(match.getTeamType());
         playerMatch.setMode(match.getMode());
         playerMatch.setMods(match.getMods());
         playerMatch.setMatchType(match.getMatchType());

@@ -126,6 +126,7 @@ public class PlayerManager {
         }
 
         onlineSessions.remove(player.getOsuToken());
+        server.matchManager.disposeAbandoned();
         if(!onlineSessions.containsValue(player)) {
             onlinePlayers.remove(player);
         }

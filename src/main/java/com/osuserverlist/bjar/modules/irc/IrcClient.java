@@ -25,6 +25,8 @@ import com.osuserverlist.bjar.models.essentials.Channel;
 import com.osuserverlist.bjar.models.essentials.Match;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.models.osu.Privileges;
+import com.osuserverlist.bjar.modules.account.EmailVerification;
+import com.osuserverlist.bjar.modules.chat.ChatSpam;
 import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
 import com.osuserverlist.bjar.modules.main.Commands;
 import com.osuserverlist.bjar.modules.main.Cryptography;
@@ -267,7 +269,7 @@ public class IrcClient implements Runnable {
         }
 
         if (packet instanceof ChannelRevokedPacket revoked) {
-            sendRawQuietly(":" + IrcServer.hostmask(player) + " PART :" + revoked.getChannelName());
+            sendRawQuietly(":" + IrcServer.hostmask(player) + " PART :" + specialChannels.ircChannelTarget(revoked.getChannelName()));
             return;
         }
 
@@ -463,6 +465,12 @@ public class IrcClient implements Runnable {
         }
 
         IRC_LIMIT.reset(nickKey);
+
+        if (EmailVerification.blocks(user)) {
+            sendNumeric("464", ":" + EmailVerification.message(user));
+            closeConnection("Email address not confirmed");
+            return;
+        }
 
         Server server = App.server;
 
@@ -676,7 +684,7 @@ public class IrcClient implements Runnable {
             return;
         }
 
-        if (!player.canChat()) {
+        if (!player.canChat() || ChatSpam.stops(player)) {
             sendNumeric("404", target + " :You are silenced or restricted");
             return;
         }

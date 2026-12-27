@@ -22,6 +22,10 @@ java --enable-native-access=ALL-UNNAMED -Xms256m -Xmx1024m -cp "build\libs\serve
 - `modules/` — domain services: `irc/` (`IrcClient`, `IrcQueryCommands`, `IrcSpecialChannelBridge`, `IrcServer`), `osu/`, `packets/`, `render/`, `recalc/`, `account/`, `admin/`, `api/`, `assets/`, `calculations/`, `datastore/`, `main/`, `spectate/`, `util/`, `clan/`.
   - `clan/ClanService` — every rule about clans; membership changes run in one transaction with locked rows. Deleting an account goes through it too, so no clan is left without an owner.
   - `account/AccountDeletion` — deletes an account with everything both servers keep about it: tables, pictures, replays. A new table with a player in it belongs in its list.
+  - `account/EmailVerification` — new accounts confirm their address before the first login. Only with SMTP set up; `users.email_verified` is 1 for all older accounts.
+  - `chat/ChatSpam` — silences whoever floods the chat, in the game and over IRC. Staff are exempt.
+  - `multiplayer/MatchHistory` — writes the tables `mp_matches`, `mp_games` and `mp_scores`.
+  - `osu/LazerPackage` + `handlers/api/lazer/` — map uploads from osu!lazer. lazer.jar checks the login and passes a one-time ticket over Redis (`bjar:lazer-submission:<ticket>`, header `X-Lazer-Ticket`).
   - `admin/ServerSettings` — the settings of the staff panel, see below.
   - `admin/ProfileContent` — what a player put on their profile. `POST /api/v1/admin/user/profile/clear` (moderators, with a reason) empties it and deletes the uploaded files.
   - The log (`GET /api/v1/admin/logs`) takes `user_id`, `action` and `q` (part of a name) together. For the action `rank`, `to_id` is a beatmap, not a player.
@@ -31,6 +35,8 @@ java --enable-native-access=ALL-UNNAMED -Xms256m -Xmx1024m -cp "build\libs\serve
 - `server/scheduler/` — scheduled tasks (`BotPresenceTask`, `PlayerCleanupTask`, `RankSnapshotTask`, `SendChannelInfoTask`).
 
 ## Hard Invariants & Cross-Repo Contracts
+- **Two-factor codes:** every way to log in has to ask for one. API tokens stay locked (`OAuthToken.awaitingCode`) until the code is confirmed.
+- **Referees:** the host and whoever was added with `!mp addref`. A tournament client alone gives no rights in a match.
 - **ClassGraph discovery:** any handler implementing `io.javalin.http.Handler` with `@Host` + `@Path` must have a public no-arg constructor.
 - **Ebean & OpenAPI:** preserve annotation processors in `build.gradle.kts`; do not add `duplicatesStrategy = EXCLUDE` to `shadowJar` (breaks `META-INF/services` merge for MySQL platform).
 - **Shared MySQL (`bancho`) & Redis:** `lazer.jar` shares the same DB tables and Redis sorted sets `bjar:leaderboard:<mode>`.

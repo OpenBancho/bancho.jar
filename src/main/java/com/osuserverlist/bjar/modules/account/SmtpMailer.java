@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Locale;
 
+import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 
@@ -76,6 +77,7 @@ public final class SmtpMailer {
                 SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
                 try (SSLSocket socket = (SSLSocket) factory.createSocket(host, port)) {
                     socket.setSoTimeout(TIMEOUT_MS);
+                    checkHostName(socket);
                     socket.startHandshake();
                     performSmtp(socket, host, user, pass, safeFrom, safeTo, safeSubject, body, false);
                 }
@@ -94,6 +96,13 @@ public final class SmtpMailer {
         }
     }
 
+    /** Without this Java accepts the certificate of any host, and with it the password of the mail account goes to that host. */
+    private static void checkHostName(SSLSocket socket) {
+        SSLParameters parameters = socket.getSSLParameters();
+        parameters.setEndpointIdentificationAlgorithm("HTTPS");
+        socket.setSSLParameters(parameters);
+    }
+
     private static void performSmtp(Socket socket, String host, String user, String pass,
             String from, String to, String subject, String body, boolean startTls) throws IOException {
         BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
@@ -107,6 +116,7 @@ public final class SmtpMailer {
             SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
             SSLSocket tls = (SSLSocket) factory.createSocket(socket, host, socket.getPort(), true);
             tls.setSoTimeout(TIMEOUT_MS);
+            checkHostName(tls);
             tls.startHandshake();
             in = new BufferedReader(new InputStreamReader(tls.getInputStream(), StandardCharsets.UTF_8));
             out = new BufferedWriter(new OutputStreamWriter(tls.getOutputStream(), StandardCharsets.UTF_8));

@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.osuserverlist.bjar.handlers.api.oauth.ApiAuth;
 import com.osuserverlist.bjar.models.api.ApiDto;
 import com.osuserverlist.bjar.models.database.UserEntity;
+import com.osuserverlist.bjar.modules.account.EmailVerification;
 import com.osuserverlist.bjar.modules.account.RegistrationService;
 import com.osuserverlist.bjar.modules.api.TokenStore;
 import com.osuserverlist.bjar.modules.main.Captcha;
@@ -165,7 +166,7 @@ public final class RegisterHandler implements Handler {
         // player logs into the game once. Said here so the caller can show that instead of
         // discovering it on the next 401.
         body.put("verified", false);
-        body.put("message", ApiAuth.UNVERIFIED_MSG);
+        body.put("message", EmailVerification.blocks(user) ? EmailVerification.message(user) : ApiAuth.UNVERIFIED_MSG);
 
         ctx.json(body);
     }

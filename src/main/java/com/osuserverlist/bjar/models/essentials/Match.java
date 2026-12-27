@@ -9,6 +9,7 @@ import com.osuserverlist.bjar.Server;
 import com.osuserverlist.bjar.models.osu.match.MatchScoringType;
 import com.osuserverlist.bjar.models.osu.match.MatchSpecialMode;
 import com.osuserverlist.bjar.models.osu.match.MatchTeamType;
+import com.osuserverlist.bjar.models.osu.match.MatchTeams;
 import com.osuserverlist.bjar.models.osu.match.MatchType;
 import com.osuserverlist.bjar.models.osu.match.SlotStatus;
 import com.osuserverlist.bjar.modules.packets.ServerPacketEngine.ServerPacket;
@@ -43,8 +44,85 @@ public class Match {
     MatchSlot[] slots = new MatchSlot[MAX_SLOTS];
     Set<Player> players = ConcurrentHashMap.newKeySet();
     Set<Player> referees = ConcurrentHashMap.newKeySet();
+    /** Who may use the !mp commands besides the host. {@link #referees} are tournament clients, which only watch. */
+    Set<Integer> refereeIds = ConcurrentHashMap.newKeySet();
+    Set<Integer> bannedIds = ConcurrentHashMap.newKeySet();
+    /** Who opened the room with !mp make, 0 for ordinary ones. Such a room stays open while it is empty. */
+    int ownerId;
+
+    int createdAt = (int) (System.currentTimeMillis() / 1000);
+    int gameStartedAt;
+    /** Id in mp_matches, once a game was finished. */
+    Integer historyId;
+
     ScheduledFuture<?> loadTimeoutTask;
     ScheduledFuture<?> startTimerTask;
+
+    /** A room without anybody in it and without a beatmap. */
+    public static Match empty(String name) {
+        Match match = new Match();
+        match.setMatchType(MatchType.STANDARD);
+        match.setScoringType(MatchScoringType.SCORE);
+        match.setTeamType(MatchTeamType.HEAT_TO_HEAD);
+        match.setSpecialMode(MatchSpecialMode.NONE);
+        match.setRoomName(name);
+        match.setRoomPassword("");
+        match.setBeatmapName("");
+        match.setBeatmapId(-1);
+        match.setBeatmapChecksum("");
+        for (int i = 0; i < MAX_SLOTS; i++) {
+            match.slots[i] = new MatchSlot();
+            match.slots[i].reset();
+        }
+        return match;
+    }
+
+    /** @return false when the new slot is not free */
+    public boolean move(int from, int to) {
+        if (to < 0 || to >= MAX_SLOTS || slots[to].getStatus() != SlotStatus.OPEN.byteValue) {
+            return false;
+        }
+        MatchSlot free = slots[to];
+        slots[to] = slots[from];
+        slots[from] = free;
+        return true;
+    }
+
+    /** Opens the first slots and locks the others. Nobody loses their seat. */
+    public void resize(int size) {
+        for (int i = 0; i < MAX_SLOTS; i++) {
+            if (slots[i].getPlayerId() == 0) {
+                slots[i].setStatus(i < size ? SlotStatus.OPEN.byteValue : SlotStatus.LOCKED.byteValue);
+            }
+        }
+    }
+
+    public void changeTeamType(MatchTeamType type) {
+        if (type == teamType) {
+            return;
+        }
+        teamType = type;
+        byte team = hasTeams() ? MatchTeams.RED.byteValue : MatchTeams.NEUTRAL.byteValue;
+        for (MatchSlot slot : slots) {
+            if (slot.getPlayerId() != 0) {
+                slot.setTeam(team);
+            }
+        }
+    }
+
+    public boolean hasTeams() {
+        return teamType == MatchTeamType.TEAM_VS || teamType == MatchTeamType.TAG_TEAM_VS;
+    }
+
+    /** Whether nobody is still playing. */
+    public boolean isGameOver() {
+        for (MatchSlot slot : slots) {
+            if (slot.getStatus() == SlotStatus.PLAYING.byteValue && !slot.isFinished()) {
+                return false;
+            }
+        }
+        return true;
+    }
 
     public String toString() {
         return String.format("<%s> (%d)", roomName, matchId);

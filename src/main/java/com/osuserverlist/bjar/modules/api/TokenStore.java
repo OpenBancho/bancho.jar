@@ -137,11 +137,40 @@ public final class TokenStore {
      */
     public static TokenPair issue(int userId, String username, int privileges, String scope,
             String clientId, String ip) {
-        return issue(userId, username, privileges, scope, clientId, ip, newToken());
+        return issue(userId, username, privileges, scope, clientId, ip, newToken(), false);
+    }
+
+    /** The same for an account with an authenticator: the pair opens nothing until {@link #confirmCode}. */
+    public static TokenPair issueAwaitingCode(int userId, String username, int privileges, String scope,
+            String clientId, String ip) {
+        return issue(userId, username, privileges, scope, clientId, ip, newToken(), true);
+    }
+
+    /** Opens a pair that was waiting for its code. */
+    public static boolean confirmCode(OAuthToken access) {
+        try {
+            String refreshToken = Redis.getClient().get(FAMILY_PREFIX + access.getFamilyId());
+            OAuthToken refresh = read(REFRESH_PREFIX, refreshToken);
+
+            access.setAwaitingCode(false);
+            Redis.getClient().set(ACCESS_PREFIX + access.getToken(), MAPPER.writeValueAsString(access),
+                    SetParams.setParams().xx().keepTtl());
+
+            if (refresh != null) {
+                refresh.setAwaitingCode(false);
+                Redis.getClient().set(REFRESH_PREFIX + refreshToken, MAPPER.writeValueAsString(refresh),
+                        SetParams.setParams().xx().keepTtl());
+            }
+
+            return true;
+        } catch (Exception e) {
+            logger.error("Failed to confirm the code of user <{}>", access.getUserId(), e);
+            return false;
+        }
     }
 
     private static TokenPair issue(int userId, String username, int privileges, String scope,
-            String clientId, String ip, String familyId) {
+            String clientId, String ip, String familyId, boolean awaitingCode) {
         Settings config = settings();
         long now = epoch();
 
@@ -155,6 +184,9 @@ public final class TokenStore {
 
         OAuthToken refresh = build("refresh", familyId, userId, username, privileges, grantedScope,
                 clientId, ip, now, now + config.getRefreshTtlSeconds());
+
+        access.setAwaitingCode(awaitingCode);
+        refresh.setAwaitingCode(awaitingCode);
 
         try {
             Redis.getClient().set(
@@ -312,7 +344,7 @@ public final class TokenStore {
         // longer usable, because the family below now points at the new token, but keeping it
         // is what lets a replay be recognised as a replay rather than as a random bad token.
         TokenPair pair = issue(record.getUserId(), record.getUsername(), record.getPrivileges(),
-                record.getScope(), record.getClientId(), ip, record.getFamilyId());
+                record.getScope(), record.getClientId(), ip, record.getFamilyId(), record.isAwaitingCode());
 
         if (pair == null) {
             return new RefreshResult(null, RefreshError.UNAVAILABLE, record);

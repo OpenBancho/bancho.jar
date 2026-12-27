@@ -328,7 +328,9 @@ CREATE TABLE
 		SET
 			utf8mb3 COLLATE utf8mb3_general_ci DEFAULT NULL,
 			`api_key` char(36) DEFAULT NULL,
-			`irc_token` varchar(128) DEFAULT NULL
+			`irc_token` varchar(128) DEFAULT NULL,
+			`pm_friends_only` tinyint (1) NOT NULL DEFAULT '0',
+			`email_verified` tinyint (1) NOT NULL DEFAULT '1'
 	) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
 
 CREATE TABLE
@@ -351,6 +353,50 @@ CREATE TABLE
         INDEX `staff_logs_from_id_time` (`from_id`, `time` DESC),
         INDEX `staff_logs_action` (`action`)
     ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_general_ci;
+
+-- Finished games of multiplayer matches of the stable client. A match gets its row with its first finished game.
+CREATE TABLE IF NOT EXISTS `mp_matches` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `name` varchar(100) NOT NULL,
+  `created_at` int NOT NULL,
+  `ended_at` int DEFAULT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `mp_games` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `match_id` int NOT NULL,
+  `map_id` int NOT NULL,
+  `map_md5` varchar(32) NOT NULL,
+  `map_name` varchar(255) NOT NULL,
+  `mode` tinyint NOT NULL,
+  `mods` int NOT NULL,
+  `scoring_type` tinyint NOT NULL,
+  `team_type` tinyint NOT NULL,
+  `started_at` int NOT NULL,
+  `ended_at` int NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_mp_games_match` (`match_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `mp_scores` (
+  `game_id` int NOT NULL,
+  `user_id` int NOT NULL,
+  `slot` tinyint NOT NULL,
+  `team` tinyint NOT NULL,
+  `mods` int NOT NULL,
+  `score` bigint NOT NULL,
+  `max_combo` int NOT NULL,
+  `n300` int NOT NULL,
+  `n100` int NOT NULL,
+  `n50` int NOT NULL,
+  `ngeki` int NOT NULL,
+  `nkatu` int NOT NULL,
+  `nmiss` int NOT NULL,
+  `passed` tinyint(1) NOT NULL,
+  PRIMARY KEY (`game_id`, `user_id`),
+  KEY `idx_mp_scores_user` (`user_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `bss_mapsets` (
   `set_id`            INT          NOT NULL,

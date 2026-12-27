@@ -7,6 +7,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -21,6 +22,7 @@ import com.osuserverlist.bjar.models.database.UserEntity;
 import com.osuserverlist.bjar.models.osu.BssStatusCode;
 import com.osuserverlist.bjar.models.osu.Privileges;
 import com.osuserverlist.bjar.models.osu.RankedStatus;
+import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
 import com.osuserverlist.bjar.repos.BeatmapRepository;
 import com.osuserverlist.bjar.repos.BssMapsetRepository;
 
@@ -48,6 +50,8 @@ public final class BeatmapSubmissionService {
     public static final int DEFAULT_ID_OFFSET = 1_000_000_000;
 
     private static final Object ID_LOCK = new Object();
+    /** An id is in the database only after the upload, and until then nobody else may get it. */
+    private static long lastBeatmapId;
 
     /** Thrown for every expected, user facing submission failure. */
     public static class BssException extends Exception {
@@ -136,13 +140,14 @@ public final class BeatmapSubmissionService {
 
             Integer fromMaps = maxOf("SELECT MAX(id) AS max_id FROM maps WHERE id >= :offset", offset);
 
-            long next = fromMaps == null ? offset : fromMaps + 1L;
+            long next = Math.max(fromMaps == null ? offset : fromMaps + 1L, lastBeatmapId + 1);
 
             while (alreadyAllocated.contains(next)) {
                 next++;
             }
 
             alreadyAllocated.add(next);
+            lastBeatmapId = next;
 
             return next;
         }
@@ -201,15 +206,14 @@ public final class BeatmapSubmissionService {
                 throw new BssException(BssStatusCode.ALREADY_RANKED);
             }
 
-            // A patch can only be applied when we still hold the previous package.
-            fullSubmit = !BssStorage.hasOsz2(mapset.getSetId());
+            // A patch can only be applied on top of what the same client uploaded last.
+            fullSubmit = !BssStorage.hasPatchBase(mapset.getSetId());
         } else {
             if (pending >= maxPending) {
                 throw new BssException(BssStatusCode.QUOTA_EXCEEDED);
             }
 
             mapset = new BssMapsetEntity();
-            mapset.setSetId(allocateSetId());
             mapset.setCreatorId(user.getId());
             mapset.setCreatorName(truncate(user.getName(), 32));
             mapset.setStatus(RankedStatus.Pending.getId());
@@ -218,7 +222,10 @@ public final class BeatmapSubmissionService {
             mapset.setRevision(0);
             mapset.setActive(true);
 
-            BssMapsetRepository.save(mapset);
+            synchronized (ID_LOCK) {
+                mapset.setSetId(allocateSetId());
+                BssMapsetRepository.save(mapset);
+            }
 
             pending++;
             fullSubmit = true;
@@ -345,14 +352,37 @@ public final class BeatmapSubmissionService {
      * further change) and refreshes the {@code maps} / {@code mapsets} rows.</p>
      */
     public static void ingest(BssMapsetEntity mapset, UserEntity user, byte[] osz2Bytes) throws BssException {
+        Package pkg;
         try {
-            Package pkg = Package.fromBytes(osz2Bytes);
+            pkg = Package.fromBytes(osz2Bytes);
 
             // Keep the bytes exactly as the client produced them. The next
             // incremental upload is a diff against this, not against the
             // re-exported copy stored below.
             BssStorage.writePatchBase(mapset.getSetId(), osz2Bytes);
+        } catch (IOException | RuntimeException e) {
+            logger.error("BSS: unreadable package for set {}", mapset.getSetId(), e);
+            throw new BssException(BssStatusCode.INVALID_PACKAGE);
+        }
+        store(mapset, user, pkg);
+    }
 
+    /** The upload of a lazer player, see LazerPackage. */
+    public static void ingestFiles(BssMapsetEntity mapset, UserEntity user, Map<String, byte[]> files)
+            throws BssException, IOException {
+        Package pkg = LazerPackage.build(files, mapset.getSetId());
+        for (int id : pkg.getBeatmapIds().values()) {
+            if (!isLocalId(id) || !belongsToSet(id, mapset.getSetId())) {
+                throw new BssException(BssStatusCode.INVALID_PACKAGE);
+            }
+        }
+        // The stable client sends the difference to its own last upload, which this one replaces.
+        BssStorage.deletePatchBase(mapset.getSetId());
+        store(mapset, user, pkg);
+    }
+
+    private static void store(BssMapsetEntity mapset, UserEntity user, Package pkg) throws BssException {
+        try {
             pkg.setBeatmapSetID(mapset.getSetId());
 
             List<PackageFile> beatmaps = pkg.getFiles().stream()
@@ -475,6 +505,8 @@ public final class BeatmapSubmissionService {
             }
 
             BssMapsetRepository.save(mapset);
+            // lazer.jar remembers beatmaps for a while.
+            CrossServerBridge.publishBeatmapStatus("", mapset.getSetId());
 
             logger.info("BSS: stored revision {} of set {} ({} difficulties) for user {}",
                     mapset.getRevision(), mapset.getSetId(), storedIds.size(), user.getName());

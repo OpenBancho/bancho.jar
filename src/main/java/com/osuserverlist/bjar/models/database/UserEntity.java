@@ -22,6 +22,10 @@ public class UserEntity {
     @Column(name = "email", length = 254, nullable = false)
     private String email;
 
+    /** False only for a new account that still has to open the link of its verification mail. */
+    @Column(name = "email_verified", nullable = false)
+    private Boolean emailVerified = true;
+
     @Column(name = "priv", nullable = false)
     private Integer privileges = 1;
 

@@ -2,8 +2,10 @@ package com.osuserverlist.bjar.server;
 
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 
@@ -17,13 +19,17 @@ import com.osuserverlist.bjar.models.essentials.Match;
 import com.osuserverlist.bjar.models.essentials.MatchSlot;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.models.osu.match.SlotStatus;
+import com.osuserverlist.bjar.modules.multiplayer.MatchHistory;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelInfoPacket;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelJoinSuccessPacket;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelRevokedPacket;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.DisposeMatchPacket;
+import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchCompletePacket;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchJoinFailPacket;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchJoinSuccessPacket;
+import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchStartClientPacket;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchTransferHostPacket;
+import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchUpdatePacket;
 
 public class MatchManager {
     private static final Logger logger = LoggerFactory.getLogger(MatchManager.class);
@@ -37,6 +43,36 @@ public class MatchManager {
 
         matchIdMap.put(match.getMatchId(), match);
         matchHostMap.put(Integer.valueOf(match.getHostId()), match);
+    }
+
+    /** Opens a room together with its chat channel. */
+    public Channel open(Match match) {
+        add(match);
+
+        String channelName = "#multi_" + match.getMatchId();
+        Channel channel = Channel.builder()
+                .id(channelName)
+                .name(channelName)
+                .alias("#multiplayer")
+                .description("Multiplayer lobby for match " + match.getMatchId() + ".")
+                .autoJoin(false)
+                .readPriv(0)
+                .writePriv(0)
+                .visible(false)
+                .build();
+        App.server.channelManager.add(channel);
+        return channel;
+    }
+
+    /** The match a player is in, or whose chat they are in without playing, as a referee is. */
+    public Match matchOf(Player player) {
+        if (player.getMatch() != null) {
+            return player.getMatch();
+        }
+        return getByFilter(match -> {
+            Channel channel = App.server.channelManager.get("#multi_" + match.getMatchId());
+            return channel != null && channel.getPlayers().contains(player);
+        });
     }
 
     public Match getById(short matchId) {
@@ -68,6 +104,11 @@ public class MatchManager {
 
     public void joinMatch(Match match, Player player) {
         Server server = App.server;
+
+        if (match.getBannedIds().contains(player.getId())) {
+            player.sendPacket(new MatchJoinFailPacket());
+            return;
+        }
 
         synchronized (match) {
             Integer freeSlot = match.getFreeSlot();
@@ -116,22 +157,12 @@ public class MatchManager {
             match.getPlayers().remove(player);
             player.setMatch(null);
 
-            if (this.isMatchEmpty(match)) {
-                var timeout = match.getLoadTimeoutTask();
-                if (timeout != null) {
-                    timeout.cancel(false);
-                    match.setLoadTimeoutTask(null);
-                }
+            if (match.isInProgress() && match.isGameOver()) {
+                endGame(match);
+            }
 
-                server.matchManager.remove(match);
-                server.channelManager.removeChannel(channelName);
-
-                logger.info("Disposed empty match {}", match);
-
-                server.playerManager.getAllSessions().stream()
-                        .filter(Player::isInLobby)
-                        .forEach(p -> p.sendPacket(new DisposeMatchPacket(match.getMatchId())));
-
+            if (this.isAbandoned(match)) {
+                dispose(match);
                 return;
             }
 
@@ -140,6 +171,92 @@ public class MatchManager {
             match.enqueUpdate();
 
             logger.info("Player {} left match {}", player, match);
+        }
+    }
+
+    /** Puts a player out of the room, and tells their client so. */
+    public void kick(Match match, Player player) {
+        leaveMatch(match, player);
+        player.sendPacket(new MatchUpdatePacket(match));
+    }
+
+    /** Ends a room, whoever is still in it. */
+    public void close(Match match) {
+        List.copyOf(match.getPlayers()).forEach(player -> kick(match, player));
+        if (getById(match.getMatchId()) != null) {
+            dispose(match);
+        }
+    }
+
+    /** Empty, and nobody who opened it with !mp make is around to fill it. */
+    private boolean isAbandoned(Match match) {
+        return isMatchEmpty(match) && (match.getOwnerId() == 0
+                || match.getRefereeIds().stream().allMatch(id -> App.server.playerManager.getById(id) == null));
+    }
+
+    /** Ends the empty rooms whose last referee has left the server. */
+    public void disposeAbandoned() {
+        List.copyOf(matchIdMap.values()).stream().filter(this::isAbandoned).forEach(this::dispose);
+    }
+
+    private void dispose(Match match) {
+        for (ScheduledFuture<?> task : new ScheduledFuture<?>[] { match.getLoadTimeoutTask(), match.getStartTimerTask() }) {
+            if (task != null) {
+                task.cancel(false);
+            }
+        }
+        match.setLoadTimeoutTask(null);
+        match.setStartTimerTask(null);
+
+        Server server = App.server;
+        String channelName = "#multi_" + match.getMatchId();
+        Channel channel = server.channelManager.get(channelName);
+        if (channel != null) {
+            channel.getPlayers().forEach(p -> p.sendPacket(new ChannelRevokedPacket(channel.getAlias())));
+        }
+
+        remove(match);
+        server.channelManager.removeChannel(channelName);
+        MatchHistory.close(match);
+        logger.info("Disposed match {}", match);
+
+        server.playerManager.getAllSessions().stream()
+                .filter(Player::isInLobby)
+                .forEach(p -> p.sendPacket(new DisposeMatchPacket(match.getMatchId())));
+    }
+
+    public void startGame(Match match) {
+        synchronized (match) {
+            for (MatchSlot slot : match.getSlots()) {
+                slot.prepareGame();
+                if (slot.getPlayerId() == 0 || slot.getStatus() == SlotStatus.NO_MAP_LOADED.value) {
+                    continue;
+                }
+                slot.setStatus(SlotStatus.PLAYING.byteValue);
+            }
+            match.setInProgress(true);
+            match.setGameStartedAt((int) (System.currentTimeMillis() / 1000));
+            match.getPlayers().forEach(p -> p.sendPacket(new MatchStartClientPacket(match)));
+            match.enqueUpdate();
+        }
+    }
+
+    /** Everybody is done: keeps the result and brings the players back to the room. */
+    public void endGame(Match match) {
+        synchronized (match) {
+            if (!match.isInProgress()) {
+                return;
+            }
+            match.setInProgress(false);
+            MatchHistory.saveGame(match);
+            match.getPlayers().forEach(p -> {
+                p.sendPacket(new MatchCompletePacket());
+                MatchSlot slot = match.getSlot(p);
+                if (slot != null) {
+                    slot.setStatus(SlotStatus.NOT_READY.byteValue);
+                }
+            });
+            match.enqueUpdate();
         }
     }
 

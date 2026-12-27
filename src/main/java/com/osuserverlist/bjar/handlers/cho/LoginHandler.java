@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.osuserverlist.bjar.App;
+import com.osuserverlist.bjar.modules.account.EmailVerification;
 import com.osuserverlist.bjar.Server;
 import com.osuserverlist.bjar.models.ConfigModels.ServerConfiguration.WelcomeMessage;
 import com.osuserverlist.bjar.models.database.StatsEntity;
@@ -116,6 +117,12 @@ public class LoginHandler {
             return;
         }
         USER_LIMIT.reset(loginUserKey);
+
+        if (EmailVerification.blocks(userEntity)) {
+            EmailVerification.sendLink(userEntity);
+            sendLoginRefusal(ctx, EmailVerification.message(userEntity));
+            return;
+        }
 
         // One account, one game client: whoever got in first (stable or lazer) keeps the account until
         // they leave. Tournament clients open several sessions by design and are exempt.
@@ -494,6 +501,11 @@ public class LoginHandler {
      * response is written here rather than by the caller because the caller has nothing left to
      * do either way.
      */
+    /** Whether a login needs no code: 2FA is off, or this machine has answered one before. */
+    public static boolean passesTwoFactor(String totpSecret, String fingerprint, boolean trusted) {
+        return !TotpService.enabled(totpSecret) || (fingerprint != null && trusted);
+    }
+
     private boolean requiresTwoFactor(Context ctx, UserEntity userEntity, LoginResponse loginResponse) {
         if (!TotpService.enabled(userEntity.getTotpSecret())) {
             return false;
@@ -501,18 +513,18 @@ public class LoginHandler {
 
         String fingerprint = TwoFactorService.fingerprint(loginResponse.getClientHash());
 
-        // No usable client hash means no way to recognise the machine, and no way for the
-        // verification page to find this login either. Refusing every such login would lock the
-        // account out of a client that sends an odd hash, so the password is taken as enough.
-        if (fingerprint == null) {
-            logger.warn("Login of <{}> carries no usable client hash; skipping the 2FA check",
-                    userEntity.getName());
-
+        if (passesTwoFactor(userEntity.getTotpSecret(), fingerprint,
+                TwoFactorService.isTrusted(userEntity.getId(), fingerprint))) {
             return false;
         }
 
-        if (TwoFactorService.isTrusted(userEntity.getId(), fingerprint)) {
-            return false;
+        // The verification page finds a login by its client hash. Every real client sends one, so
+        // a login without it is refused: letting it in would make the code optional.
+        if (fingerprint == null) {
+            logger.warn("Login of <{}> refused: 2FA is on and there is no client hash", userEntity.getName());
+            sendLoginRefusal(ctx, "Your account uses two-factor authentication, but your client did not identify itself.");
+
+            return true;
         }
 
         TwoFactorService.openChallenge(loginResponse.getClientHash(), userEntity.getId());

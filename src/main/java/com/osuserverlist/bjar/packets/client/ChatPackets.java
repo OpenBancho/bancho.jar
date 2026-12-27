@@ -12,8 +12,11 @@ import com.osuserverlist.bjar.App;
 import com.osuserverlist.bjar.Server;
 import com.osuserverlist.bjar.models.database.UserEntity;
 import com.osuserverlist.bjar.models.essentials.Channel;
+import com.osuserverlist.bjar.commands.MultiplayerCommands;
+import com.osuserverlist.bjar.models.essentials.Match;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.models.osu.Privileges;
+import com.osuserverlist.bjar.modules.chat.ChatSpam;
 import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
 import com.osuserverlist.bjar.modules.main.Commands;
 import com.osuserverlist.bjar.modules.packets.BanchoPacketReader;
@@ -34,6 +37,14 @@ public class ChatPackets {
     @ClientPacket(ClientPackets.CHANNEL_JOIN)
     public boolean joinChannel(BanchoPacket packet, BanchoPacketReader reader, Player player) throws IOException {
         String channelName = reader.readString();
+
+        // A referee who logged in again comes back into the chat of their match this way.
+        Match refereed = channelName.toLowerCase(Locale.ROOT).matches("#(mp|multi)_\\d{1,5}")
+                ? App.server.matchManager.getById((short) Integer.parseInt(channelName.substring(channelName.indexOf('_') + 1))) : null;
+        if (refereed != null && player.getMatch() == null && refereed.getRefereeIds().contains(player.getId())) {
+            MultiplayerCommands.joinChat(player, refereed);
+            return true;
+        }
 
         // Internal channel keys must never be joined directly: that would bypass
         // the match password check in JOIN_MATCH and the spectating check in
@@ -103,7 +114,7 @@ public class ChatPackets {
             return true;
         }
 
-        if(!player.canChat()) {
+        if(!player.canChat() || ChatSpam.stops(player)) {
             return true;
         }
 
@@ -145,7 +156,7 @@ public class ChatPackets {
         String message = reader.readString();
         String target = reader.readString();
 
-        if (!player.canChat()) {
+        if (!player.canChat() || ChatSpam.stops(player)) {
             return true;
         }
 
@@ -218,12 +229,13 @@ public class ChatPackets {
         }
 
         if ("#multiplayer".equals(target)) {
-            if (player.getMatch() == null) {
+            Match match = server.matchManager.matchOf(player);
+            if (match == null) {
                 logger.warn("Player is not in a match but sent a message to #multiplayer");
                 return null;
             }
 
-            return server.channelManager.get("#multi_" + player.getMatch().getMatchId());
+            return server.channelManager.get("#multi_" + match.getMatchId());
         }
 
         // Match and spectator channels are only addressable through the aliases

@@ -7,6 +7,8 @@
 ## Roadmap
 
 - [x] Authentication
+    - [x] Two-factor codes, also for the API
+    - [x] Email verification at sign-up (when SMTP is set up)
 - [x] Leaderboards
 - [x] Score Submission
     - [x] All Modes Supported
@@ -15,6 +17,7 @@
 - [x] Chat
     - [x] Disconnect and Join propagation
     - [x] Sending messages (global/private)
+    - [x] Automatic silence for spam (more than 10 messages in 5 seconds)
 - [x] Player Handling
     - [x] Presence, Auto Disconnect
     - [x] User Stats (Also RX & AP)
@@ -26,12 +29,14 @@
     - [x] Commands
     - [x] Announce on #1
 - [x] Multiplayer
+    - [x] Referee commands (`!mp make`, `set`, `move`, `team`, `ban`, `addref`, ...)
+    - [x] Match history (`/api/v1/get_matches`, `/api/v1/get_match?id=`)
 - [x] Spectating
 - [x] Restriction
 - [x] Achievements
 - [ ] Web Redirects
 - [x] osu!Direct
-- [x] BSS
+- [x] BSS (also for osu!lazer, through `lazer.jar`)
 - [x] IRC
 - [x] Tourney Client
 

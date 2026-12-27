@@ -10,6 +10,8 @@ import org.jetbrains.annotations.NotNull;
 
 import com.osuserverlist.bjar.models.api.ApiDto;
 import com.osuserverlist.bjar.models.database.UserEntity;
+import com.osuserverlist.bjar.modules.account.EmailVerification;
+import com.osuserverlist.bjar.modules.account.TotpService;
 import com.osuserverlist.bjar.modules.api.TokenStore;
 import com.osuserverlist.bjar.modules.main.WebEngine;
 import com.osuserverlist.bjar.modules.main.WebEngine.Host;
@@ -124,12 +126,16 @@ public final class TokenHandler implements Handler {
         }
 
         USER_LIMIT.reset(userKey);
+        if (EmailVerification.blocks(user)) {
+            EmailVerification.sendLink(user);
+        }
 
         String scope = params.get("scope");
         String clientId = params.get("client_id");
 
-        TokenStore.TokenPair pair = TokenStore.issue(user.getId(), user.getName(),
-                user.getPrivileges(), scope, clientId, com.osuserverlist.bjar.modules.util.ClientIp.of(ctx));
+        TokenStore.TokenPair pair = TotpService.enabled(user.getTotpSecret())
+                ? TokenStore.issueAwaitingCode(user.getId(), user.getName(), user.getPrivileges(), scope, clientId, ip)
+                : TokenStore.issue(user.getId(), user.getName(), user.getPrivileges(), scope, clientId, ip);
 
         if (pair == null) {
             oauthError(ctx, 503, "temporarily_unavailable", "Could not issue a token.");

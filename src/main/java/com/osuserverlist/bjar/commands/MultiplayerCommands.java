@@ -9,27 +9,35 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
+import com.osuserverlist.bjar.App;
 import com.osuserverlist.bjar.models.database.BeatmapEntity;
+import com.osuserverlist.bjar.models.essentials.Channel;
 import com.osuserverlist.bjar.models.essentials.Match;
 import com.osuserverlist.bjar.models.essentials.MatchSlot;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.models.osu.Mods;
 import com.osuserverlist.bjar.models.osu.Privileges;
+import com.osuserverlist.bjar.models.osu.match.MatchScoringType;
 import com.osuserverlist.bjar.models.osu.match.MatchSpecialMode;
+import com.osuserverlist.bjar.models.osu.match.MatchTeamType;
+import com.osuserverlist.bjar.models.osu.match.MatchTeams;
 import com.osuserverlist.bjar.models.osu.match.SlotStatus;
+import com.osuserverlist.bjar.modules.irc.IrcPlayer;
 import com.osuserverlist.bjar.modules.main.Commands.BanchoCommand;
 import com.osuserverlist.bjar.modules.main.Commands.BanchoCommandHandler;
 import com.osuserverlist.bjar.modules.main.Commands.CommandCategory;
 import com.osuserverlist.bjar.modules.main.Commands.Session;
 import com.osuserverlist.bjar.packets.client.MatchLobbyPackets;
+import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelInfoPacket;
+import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelJoinSuccessPacket;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchAbortPacket;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchChangePasswordPacket;
-import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchStartClientPacket;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchTransferHostPacket;
 import com.osuserverlist.bjar.packets.server.UtilServerPackets.GetAttentionPacket;
 
@@ -41,10 +49,12 @@ import com.osuserverlist.bjar.packets.server.UtilServerPackets.GetAttentionPacke
 )
 public class MultiplayerCommands extends BanchoCommandHandler {
 
+    private static final int MAX_NAME_LENGTH = 50;
+
     public record MultiplayerCommandInfo(String name, String description, Privileges requiredPrivileges) {}
 
     private record MultiplayerCommandEntry(String name, Method method, String description,
-                                            Privileges requiredPrivileges, boolean hostOrRef) {}
+                                            Privileges requiredPrivileges, boolean hostOrRef, boolean outsideMatch) {}
 
     private static final Map<String, MultiplayerCommandEntry> COMMANDS = Arrays
             .stream(MultiplayerCommands.class.getDeclaredMethods())
@@ -54,7 +64,7 @@ public class MultiplayerCommands extends BanchoCommandHandler {
                     method -> {
                         MultiplayerCommand annotation = method.getAnnotation(MultiplayerCommand.class);
                         return new MultiplayerCommandEntry(annotation.name(), method, annotation.description(),
-                                annotation.requiredPrivileges(), annotation.hostOrRef());
+                                annotation.requiredPrivileges(), annotation.hostOrRef(), annotation.outsideMatch());
                     }));
 
     /** Returns every registered !mp sub-command, sorted alphabetically by name. */
@@ -72,15 +82,15 @@ public class MultiplayerCommands extends BanchoCommandHandler {
             return;
         }
 
-        Match match = sender.getMatch();
-        if (match == null) {
-            session.sendAnswer("You are not in a match.");
-            return;
-        }
-
         MultiplayerCommandEntry commandEntry = COMMANDS.get(args[0].toLowerCase());
         if (commandEntry == null) {
             session.sendAnswer("Unknown command: !mp " + args[0]);
+            return;
+        }
+
+        Match match = session.server.matchManager.matchOf(sender);
+        if (match == null && !commandEntry.outsideMatch()) {
+            session.sendAnswer("You are not in a match.");
             return;
         }
 
@@ -105,9 +115,262 @@ public class MultiplayerCommands extends BanchoCommandHandler {
 
     private boolean isHostOrRefereeOrStaff(Player sender, Match match) {
         return match.getHostId() == sender.getId()
-                || match.getReferees().contains(sender)
+                || match.getRefereeIds().contains(sender.getId())
                 || Privileges.hasAny(sender.getServerPrivileges(),
                         Privileges.MODERATOR, Privileges.ADMINISTRATOR, Privileges.DEVELOPER);
+    }
+
+    @MultiplayerCommand(
+            name = "make",
+            description = "Opens a room without playing in it, and makes you its referee.",
+            outsideMatch = true
+    )
+    public void make(Player sender, Session session, String[] args, Match match) {
+        String name = String.join(" ", args).trim();
+        if (name.isEmpty() || name.length() > MAX_NAME_LENGTH) {
+            session.sendAnswer("Usage: !mp make <name of up to " + MAX_NAME_LENGTH + " characters>");
+            return;
+        }
+        // shortcut: one room each, more needs a way to say in which chat a command was typed
+        Match own = session.server.matchManager.getByFilter(m -> m.getOwnerId() == sender.getId());
+        if (match != null || own != null) {
+            session.sendAnswer("You are already in a match or run one (#mp_" + (match != null ? match : own).getMatchId() + ").");
+            return;
+        }
+
+        Match room = Match.empty(name);
+        room.setOwnerId(sender.getId());
+        room.getRefereeIds().add(sender.getId());
+        session.server.matchManager.open(room);
+        room.enqueUpdate();
+        joinChat(sender, room);
+        session.sendAnswer("Created the room " + name + ". Its chat is #mp_" + room.getMatchId()
+                + (sender instanceof IrcPlayer ? ", join it to give commands." : "."));
+    }
+
+    /** Lets somebody into the chat of a match without a seat. IRC clients join it by themselves. */
+    public static void joinChat(Player player, Match match) {
+        if (player instanceof IrcPlayer) {
+            return;
+        }
+        Channel channel = App.server.channelManager.get("#multi_" + match.getMatchId());
+        App.server.channelManager.forceJoinChannel(channel.getName(), player);
+        player.sendPacket(new ChannelJoinSuccessPacket(channel.getAlias()));
+        player.sendPacket(new ChannelInfoPacket(channel.getAlias(), channel.getDescription(), channel.getPlayerCount()));
+    }
+
+    @MultiplayerCommand(
+            name = "close",
+            description = "Closes the room and puts everybody out.",
+            hostOrRef = true
+    )
+    public void close(Player sender, Session session, String[] args, Match match) {
+        session.sendAnswer("Closed the room.");
+        session.server.matchManager.close(match);
+    }
+
+    @MultiplayerCommand(
+            name = "name",
+            description = "Renames the room.",
+            hostOrRef = true
+    )
+    public void name(Player sender, Session session, String[] args, Match match) {
+        String name = String.join(" ", args).trim();
+        if (name.isEmpty() || name.length() > MAX_NAME_LENGTH) {
+            session.sendAnswer("Usage: !mp name <name of up to " + MAX_NAME_LENGTH + " characters>");
+            return;
+        }
+        match.setRoomName(name);
+        match.enqueUpdate();
+        session.sendAnswer("Renamed the room to " + name + ".");
+    }
+
+    @MultiplayerCommand(
+            name = "password",
+            description = "Sets the password of the room, or removes it.",
+            hostOrRef = true
+    )
+    public void password(Player sender, Session session, String[] args, Match match) {
+        String password = String.join(" ", args).trim();
+        if (password.length() > MAX_NAME_LENGTH) {
+            session.sendAnswer("The password can have up to " + MAX_NAME_LENGTH + " characters.");
+            return;
+        }
+        match.setRoomPassword(password);
+        match.sendPacket(new MatchChangePasswordPacket(password));
+        match.enqueUpdate();
+        session.sendAnswer(password.isEmpty() ? "Removed the password." : "Changed the password.");
+    }
+
+    @MultiplayerCommand(
+            name = "size",
+            description = "Sets how many slots are open.",
+            hostOrRef = true
+    )
+    public void size(Player sender, Session session, String[] args, Match match) {
+        Integer size = number(args, 0, 1, Match.MAX_SLOTS);
+        if (size == null) {
+            session.sendAnswer("Usage: !mp size <1-" + Match.MAX_SLOTS + ">");
+            return;
+        }
+        synchronized (match) {
+            match.resize(size);
+            match.enqueUpdate();
+        }
+        session.sendAnswer("Changed the size to " + size + ".");
+    }
+
+    @MultiplayerCommand(
+            name = "move",
+            description = "Moves a player to another slot.",
+            hostOrRef = true
+    )
+    public void move(Player sender, Session session, String[] args, Match match) {
+        Integer slot = number(args, args.length - 1, 1, Match.MAX_SLOTS);
+        if (args.length < 2 || slot == null) {
+            session.sendAnswer("Usage: !mp move <player> <1-" + Match.MAX_SLOTS + ">");
+            return;
+        }
+        Player target = findPlayerInMatch(match, allButLast(args));
+        if (target == null) {
+            session.sendAnswer("Player not found in the match.");
+            return;
+        }
+        synchronized (match) {
+            Integer from = match.getSlotIndex(target);
+            if (from == null || !match.move(from, slot - 1)) {
+                session.sendAnswer("Slot " + slot + " is taken or locked.");
+                return;
+            }
+            match.enqueUpdate();
+        }
+        session.sendAnswer("Moved " + target.getUsername() + " to slot " + slot + ".");
+    }
+
+    @MultiplayerCommand(
+            name = "team",
+            description = "Puts a player in a team.",
+            hostOrRef = true
+    )
+    public void team(Player sender, Session session, String[] args, Match match) {
+        String color = args.length < 2 ? "" : args[args.length - 1].toLowerCase();
+        if (!color.equals("red") && !color.equals("blue")) {
+            session.sendAnswer("Usage: !mp team <player> <red|blue>");
+            return;
+        }
+        if (!match.hasTeams()) {
+            session.sendAnswer("This match has no teams. Turn them on with !mp set 2.");
+            return;
+        }
+        Player target = findPlayerInMatch(match, allButLast(args));
+        MatchSlot slot = target == null ? null : match.getSlot(target);
+        if (slot == null) {
+            session.sendAnswer("Player not found in the match.");
+            return;
+        }
+        slot.setTeam(color.equals("red") ? MatchTeams.RED.byteValue : MatchTeams.BLUE.byteValue);
+        match.enqueUpdate();
+        session.sendAnswer("Moved " + target.getUsername() + " to team " + color + ".");
+    }
+
+    @MultiplayerCommand(
+            name = "set",
+            description = "Sets the team mode, and if given how is scored and the size.",
+            hostOrRef = true
+    )
+    public void set(Player sender, Session session, String[] args, Match match) {
+        Integer teams = number(args, 0, 0, 3);
+        Integer scoring = args.length < 2 ? Integer.valueOf(match.getScoringType().value) : number(args, 1, 0, 3);
+        Integer size = args.length < 3 ? Integer.valueOf(0) : number(args, 2, 1, Match.MAX_SLOTS);
+        if (teams == null || scoring == null || size == null) {
+            session.sendAnswer("Usage: !mp set <teams: 0 head to head, 1 tag co-op, 2 team vs, 3 tag team vs>"
+                    + " [scoring: 0 score, 1 accuracy, 2 combo, 3 score v2] [size]");
+            return;
+        }
+        synchronized (match) {
+            match.changeTeamType(MatchTeamType.byByte(teams.byteValue()));
+            match.setScoringType(MatchScoringType.byByte(scoring.byteValue()));
+            if (size > 0) {
+                match.resize(size);
+            }
+            match.enqueUpdate();
+        }
+        session.sendAnswer("Changed the settings to " + match.getTeamType() + ", " + match.getScoringType() + ".");
+    }
+
+    @MultiplayerCommand(
+            name = "addref",
+            description = "Lets a player referee the match.",
+            hostOrRef = true
+    )
+    public void addref(Player sender, Session session, String[] args, Match match) {
+        Player target = session.server.playerManager.getByUsername(String.join(" ", args).trim());
+        if (target == null || target.isBot()) {
+            session.sendAnswer("Player not found. Usage: !mp addref <player>");
+            return;
+        }
+        match.getRefereeIds().add(target.getId());
+        if (session.server.matchManager.matchOf(target) == null) {
+            joinChat(target, match);
+        }
+        session.sendAnswer(target.getUsername() + " is now a referee of #mp_" + match.getMatchId() + ".");
+    }
+
+    @MultiplayerCommand(
+            name = "removeref",
+            description = "Takes the referee role away from a player.",
+            hostOrRef = true
+    )
+    public void removeref(Player sender, Session session, String[] args, Match match) {
+        Player target = session.server.playerManager.getByUsername(String.join(" ", args).trim());
+        if (target == null || target.getId() == match.getOwnerId() || !match.getRefereeIds().remove(target.getId())) {
+            session.sendAnswer("No such referee, or they opened the room. Usage: !mp removeref <player>");
+            return;
+        }
+        session.sendAnswer(target.getUsername() + " is no longer a referee.");
+    }
+
+    @MultiplayerCommand(
+            name = "listrefs",
+            description = "Lists the referees of the match."
+    )
+    public void listrefs(Player sender, Session session, String[] args, Match match) {
+        String names = match.getRefereeIds().stream().map(session.server.playerManager::getById)
+                .filter(Objects::nonNull).map(Player::getUsername).collect(Collectors.joining(", "));
+        session.sendAnswer(names.isEmpty() ? "No referee is online." : "Referees: " + names);
+    }
+
+    @MultiplayerCommand(
+            name = "ban",
+            description = "Kicks a player and keeps them from coming back.",
+            hostOrRef = true
+    )
+    public void ban(Player sender, Session session, String[] args, Match match) {
+        Player target = session.server.playerManager.getByUsername(String.join(" ", args).trim());
+        if (target == null || target.isBot() || target.getId() == sender.getId()
+                || isHostOrRefereeOrStaff(target, match)) {
+            session.sendAnswer("Player not found, or not one you can ban. Usage: !mp ban <player>");
+            return;
+        }
+        match.getBannedIds().add(target.getId());
+        if (target.getMatch() == match) {
+            session.server.matchManager.kick(match, target);
+        }
+        session.sendAnswer("Banned " + target.getUsername() + " from the match.");
+    }
+
+    private static String allButLast(String[] args) {
+        return String.join(" ", Arrays.copyOf(args, args.length - 1)).trim();
+    }
+
+    /** The argument as a number within the bounds, or null. */
+    private static Integer number(String[] args, int index, int min, int max) {
+        try {
+            int number = Integer.parseInt(args[index]);
+            return number < min || number > max ? null : number;
+        } catch (NumberFormatException | ArrayIndexOutOfBoundsException e) {
+            return null;
+        }
     }
 
     @MultiplayerCommand(
@@ -120,9 +383,13 @@ public class MultiplayerCommands extends BanchoCommandHandler {
             session.sendAnswer("The match is already in progress.");
             return;
         }
+        if (match.getPlayers().isEmpty() || match.getBeatmapId() <= 0) {
+            session.sendAnswer("The match needs players and a beatmap first.");
+            return;
+        }
 
         if (args.length == 0) {
-            doStartMatch(match);
+            session.server.matchManager.startGame(match);
             session.sendAnswer("Match started.");
             return;
         }
@@ -143,29 +410,12 @@ public class MultiplayerCommands extends BanchoCommandHandler {
         session.sendAnswer("Match starts in " + seconds + " seconds.");
         ScheduledFuture<?> future = session.server.executor.schedule(() -> {
             match.setStartTimerTask(null);
-            if (!match.isInProgress()) {
-                doStartMatch(match);
+            if (!match.isInProgress() && !match.getPlayers().isEmpty()) {
+                session.server.matchManager.startGame(match);
                 session.sendAnswer("Match started!");
             }
         }, seconds, TimeUnit.SECONDS);
         match.setStartTimerTask(future);
-    }
-
-    private void doStartMatch(Match match) {
-        synchronized (match) {
-            for (MatchSlot slot : match.getSlots()) {
-                slot.setSkipped(false);
-                slot.setLoaded(false);
-                slot.setFinished(false);
-                if (slot.getPlayerId() == 0 || slot.getStatus() == SlotStatus.NO_MAP_LOADED.value) {
-                    continue;
-                }
-                slot.setStatus(SlotStatus.PLAYING.byteValue);
-            }
-            match.setInProgress(true);
-            match.getPlayers().forEach(p -> p.sendPacket(new MatchStartClientPacket(match)));
-            match.enqueUpdate();
-        }
     }
 
     @MultiplayerCommand(
@@ -184,9 +434,7 @@ public class MultiplayerCommands extends BanchoCommandHandler {
             for (MatchSlot slot : match.getSlots()) {
                 if (slot.getStatus() == SlotStatus.PLAYING.byteValue) {
                     slot.setStatus(SlotStatus.NOT_READY.byteValue);
-                    slot.setLoaded(false);
-                    slot.setSkipped(false);
-                    slot.setFinished(false);
+                    slot.prepareGame();
                 }
             }
             match.sendPacket(new MatchAbortPacket());
@@ -294,7 +542,7 @@ public class MultiplayerCommands extends BanchoCommandHandler {
             session.sendAnswer("Player not found in the match.");
             return;
         }
-        session.server.matchManager.leaveMatch(match, target);
+        session.server.matchManager.kick(match, target);
         session.sendAnswer("Kicked " + target.getUsername() + " from the match.");
     }
 
@@ -524,5 +772,7 @@ public class MultiplayerCommands extends BanchoCommandHandler {
         String description();
         Privileges requiredPrivileges() default Privileges.NONE;
         boolean hostOrRef() default false;
+        /** Whether it also works for somebody who is in no match. */
+        boolean outsideMatch() default false;
     }
 }

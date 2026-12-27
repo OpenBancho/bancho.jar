@@ -82,7 +82,11 @@ final class IrcSpecialChannelBridge {
 
         Match match = App.server.matchManager.getById(
                 (short) Integer.parseInt(channelKey.substring("#multi_".length())));
-        if (match != null) {
+        if (match != null && match.getBannedIds().contains(player.getId())) {
+            client.sendNumeric("474", channelName + " :Cannot join channel (+b) - you are banned from this match");
+            return;
+        }
+        if (match != null && !match.getRefereeIds().contains(player.getId())) {
             String password = match.getRoomPassword();
             if (password != null && !password.isEmpty() && !password.equals(key)) {
                 client.sendNumeric("475", channelName + " :Cannot join channel (+k) - incorrect match password");

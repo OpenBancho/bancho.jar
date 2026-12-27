@@ -51,11 +51,15 @@ public final class AccountDeletion {
             new String[] { "player_group_members", "userid" },
             new String[] { "user_2fa_backup_codes", "user_id" },
             new String[] { "appeals", "user_id" },
+            new String[] { "mp_scores", "user_id" },
             new String[] { "score_pins", "user_id" },
             new String[] { "beatmapset_ratings", "user_id" },
             new String[] { "beatmap_tag_votes", "user_id" },
             new String[] { "lazer_comment_votes", "user_id" },
-            new String[] { "daily_challenge_scores", "user_id" });
+            new String[] { "daily_challenge_scores", "user_id" },
+            new String[] { "lazer_room_scores", "user_id" },
+            new String[] { "ranked_play_ratings", "user_id" },
+            new String[] { "lazer_rooms", "host_id" });
 
     private AccountDeletion() {
     }

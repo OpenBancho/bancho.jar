@@ -56,6 +56,7 @@ public class DatabaseManager {
         ensureSettingsSchema();
         ensureScoresSchema();
         ensureWave2Schema();
+        ensureMatchSchema();
     }
 
     /** Adds what databases made before the clan pages lack. Fresh ones have it from sql/base.sql. */
@@ -97,6 +98,8 @@ public class DatabaseManager {
             addColumn(connection, statement, "user_achievements", "achieved_at",
                     "timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP");
             addColumn(connection, statement, "users", "irc_token", "varchar(128) DEFAULT NULL");
+            addColumn(connection, statement, "users", "email_verified", "tinyint(1) NOT NULL DEFAULT '1'");
+            addColumn(connection, statement, "users", "pm_friends_only", "tinyint(1) NOT NULL DEFAULT '0'");
             statement.executeUpdate("CREATE TABLE IF NOT EXISTS `user_2fa_backup_codes` ("
                     + "`id` int NOT NULL AUTO_INCREMENT, `user_id` int NOT NULL, `code_hash` varchar(64) NOT NULL,"
                     + " `used_at` int NOT NULL DEFAULT '0', PRIMARY KEY (`id`),"
@@ -109,6 +112,33 @@ public class DatabaseManager {
                     + " KEY `idx_appeals_status` (`status`)) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4");
         } catch (SQLException e) {
             logger.error("Wave 2 tables/columns could not be brought up to date", e);
+        }
+    }
+
+    /** Finished games of stable multiplayer. Fresh databases have the tables from sql/base.sql. */
+    private void ensureMatchSchema() {
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            statement.executeUpdate("CREATE TABLE IF NOT EXISTS `mp_matches` ("
+                    + "`id` int NOT NULL AUTO_INCREMENT, `name` varchar(100) NOT NULL, `created_at` int NOT NULL, "
+                    + "`ended_at` int DEFAULT NULL, PRIMARY KEY (`id`)"
+                    + ") ENGINE = InnoDB DEFAULT CHARSET = utf8mb4");
+            statement.executeUpdate("CREATE TABLE IF NOT EXISTS `mp_games` ("
+                    + "`id` int NOT NULL AUTO_INCREMENT, `match_id` int NOT NULL, `map_id` int NOT NULL, "
+                    + "`map_md5` varchar(32) NOT NULL, `map_name` varchar(255) NOT NULL, `mode` tinyint NOT NULL, "
+                    + "`mods` int NOT NULL, `scoring_type` tinyint NOT NULL, `team_type` tinyint NOT NULL, "
+                    + "`started_at` int NOT NULL, `ended_at` int NOT NULL, PRIMARY KEY (`id`), "
+                    + "KEY `idx_mp_games_match` (`match_id`)"
+                    + ") ENGINE = InnoDB DEFAULT CHARSET = utf8mb4");
+            statement.executeUpdate("CREATE TABLE IF NOT EXISTS `mp_scores` ("
+                    + "`game_id` int NOT NULL, `user_id` int NOT NULL, `slot` tinyint NOT NULL, "
+                    + "`team` tinyint NOT NULL, `mods` int NOT NULL, `score` bigint NOT NULL, "
+                    + "`max_combo` int NOT NULL, `n300` int NOT NULL, `n100` int NOT NULL, `n50` int NOT NULL, "
+                    + "`ngeki` int NOT NULL, `nkatu` int NOT NULL, `nmiss` int NOT NULL, "
+                    + "`passed` tinyint(1) NOT NULL, PRIMARY KEY (`game_id`, `user_id`), "
+                    + "KEY `idx_mp_scores_user` (`user_id`)"
+                    + ") ENGINE = InnoDB DEFAULT CHARSET = utf8mb4");
+        } catch (SQLException e) {
+            logger.error("The tables for multiplayer matches could not be created, their history will not be kept", e);
         }
     }
 

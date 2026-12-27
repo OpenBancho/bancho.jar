@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.osuserverlist.bjar.Server;
+import com.osuserverlist.bjar.handlers.osu.social.OsuReportHandler;
 import com.osuserverlist.bjar.models.essentials.Channel;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.SendMessagePacket;
@@ -131,6 +132,9 @@ public final class CrossServerBridge {
                     }
                 });
             }
+            // Already in the staff log: lazer.jar wrote it there
+            case "report" -> OsuReportHandler.notifyStaff(event.path("reporter").asText(),
+                    event.path("target").asText(), event.path("reason").asText());
             case "server_alert" -> {
                 String message = event.path("message").asText("");
                 if (message.isEmpty()) {

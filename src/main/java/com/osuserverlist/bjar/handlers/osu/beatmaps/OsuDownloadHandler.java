@@ -26,7 +26,8 @@ import io.javalin.http.Handler;
  * redirected to the configured mirror exactly like before, which keeps the
  * submission system from interfering with the regular download links.</p>
  */
-@Host("osu.")
+// Not only the game: lazer.jar gets submitted sets here.
+@Host({"osu.", "server", ""})
 @Path("/d/{id}")
 @HttpMethod("GET")
 public class OsuDownloadHandler implements Handler {

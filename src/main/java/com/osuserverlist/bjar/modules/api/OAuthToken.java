@@ -45,4 +45,7 @@ public class OAuthToken {
     private long expiresAt;
 
     private String ip;
+
+    /** The password was right, but the account has an authenticator and no code was given yet. */
+    private boolean awaitingCode;
 }

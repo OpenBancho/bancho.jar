@@ -16,12 +16,10 @@ import com.osuserverlist.bjar.modules.packets.ClientPacketEngine.ClientPacket;
 import com.osuserverlist.bjar.modules.packets.ClientPacketEngine.ClientPackets;
 import com.osuserverlist.bjar.packets.BanchoPacket;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchAllPlayersLoadedPacket;
-import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchCompletePacket;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchPlayerFailedPacket;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchPlayerSkippedPacket;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchScoreUpdatePacket;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchSkipPacket;
-import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchStartClientPacket;
 
 /** Multiplayer gameplay start, loading, intro skip, live score relay, fail, and completion handlers. */
 public class MatchGameplayPackets {
@@ -40,17 +38,7 @@ public class MatchGameplayPackets {
             return true;
         }
 
-        for (MatchSlot slot : match.getSlots()) {
-            slot.setSkipped(false);
-            slot.setLoaded(false);
-            slot.setFinished(false);
-            if (slot.getPlayerId() == 0 || slot.getStatus() == SlotStatus.NO_MAP_LOADED.value) continue;
-            slot.setStatus(SlotStatus.PLAYING.byteValue);
-        }
-
-        match.setInProgress(true);
-        match.getPlayers().forEach(p -> p.sendPacket(new MatchStartClientPacket(match)));
-        match.enqueUpdate();
+        App.server.matchManager.startGame(match);
         return true;
     }
 
@@ -143,6 +131,7 @@ public class MatchGameplayPackets {
 
         byte[] playData = reader.getCurrentPacketBody().clone();
         playData[4] = (byte) slot.intValue();
+        match.getSlots()[slot].setLastFrame(playData);
         match.sendPacket(new MatchScoreUpdatePacket(playData));
         return true;
     }
@@ -160,6 +149,7 @@ public class MatchGameplayPackets {
             return false;
         }
 
+        match.getSlots()[slotIndex].setFailed(true);
         match.sendPacket(new MatchPlayerFailedPacket(slotIndex));
         return true;
     }
@@ -172,22 +162,12 @@ public class MatchGameplayPackets {
             return true;
         }
         MatchSlot slot = match.getSlot(player);
-        slot.setFinished(true);
-
-        boolean allFinished = true;
-        for (MatchSlot s : match.getSlots()) {
-            if (s.getStatus() == SlotStatus.PLAYING.byteValue && !s.isFinished()) {
-                allFinished = false;
-                break;
-            }
+        if (slot == null) {
+            return true;
         }
-        if (allFinished) {
-            match.getPlayers().forEach(p -> {
-                p.sendPacket(new MatchCompletePacket());
-                match.getSlot(p).setStatus(SlotStatus.NOT_READY.byteValue);
-            });
-            match.setInProgress(false);
-            match.enqueUpdate();
+        slot.setFinished(true);
+        if (match.isGameOver()) {
+            App.server.matchManager.endGame(match);
         }
         return true;
     }

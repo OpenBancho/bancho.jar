@@ -100,6 +100,10 @@ public final class BssStorage {
         writeAtomically(beatmapPath(beatmapId), data);
     }
 
+    public static void deletePatchBase(int setId) throws IOException {
+        Files.deleteIfExists(patchBasePath(setId));
+    }
+
     public static void deleteBeatmap(long beatmapId) {
         try {
             Files.deleteIfExists(beatmapPath(beatmapId));

@@ -164,6 +164,7 @@ public final class RegistrationService {
         }
 
         bootstrap(user);
+        EmailVerification.start(user);
 
         logger.info("Registered new user: <{}>({})", name, user.getId());
 

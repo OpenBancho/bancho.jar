@@ -13,7 +13,9 @@ import com.osuserverlist.bjar.modules.account.BackupCodeService;
 import com.osuserverlist.bjar.modules.account.QrCode;
 import com.osuserverlist.bjar.modules.account.TotpService;
 import com.osuserverlist.bjar.modules.account.TwoFactorService;
+import com.osuserverlist.bjar.models.api.ApiPagination;
 import com.osuserverlist.bjar.modules.api.OAuthToken;
+import com.osuserverlist.bjar.modules.api.TokenStore;
 import com.osuserverlist.bjar.modules.main.WebEngine;
 import com.osuserverlist.bjar.modules.main.WebEngine.Host;
 import com.osuserverlist.bjar.modules.main.WebEngine.Path;
@@ -69,7 +71,7 @@ public final class TwoFactorHandler implements Handler {
     }
 
     private void status(Context ctx) {
-        OAuthToken token = ApiAuth.require(ctx);
+        OAuthToken token = identifyVerified(ctx);
         if (token == null || !ApiAuth.requireScope(ctx, token, ApiAuth.SCOPE_IDENTIFY)) {
             return;
         }
@@ -91,8 +93,20 @@ public final class TwoFactorHandler implements Handler {
         ctx.json(body);
     }
 
+    /** A login that still waits for its code may read the state and send the code, nothing more. */
+    private static OAuthToken identifyVerified(Context ctx) {
+        OAuthToken token = ApiAuth.identify(ctx);
+
+        if (token != null && !ApiAuth.isVerified(token.getPrivileges())) {
+            ApiAuth.unauthorized(ctx, "account_unverified", ApiAuth.UNVERIFIED_MSG);
+            return null;
+        }
+
+        return token;
+    }
+
     private void change(Context ctx) {
-        OAuthToken token = ApiAuth.require(ctx);
+        OAuthToken token = identifyVerified(ctx);
         if (token == null || !ApiAuth.requireProfile(ctx, token)) {
             return;
         }
@@ -105,6 +119,10 @@ public final class TwoFactorHandler implements Handler {
         String action = ApiAuth.stringField(body, "action");
         if (action == null) {
             ApiAuth.badRequest(ctx, "An action is required: setup, enable, disable, verify or regenerate_codes.");
+            return;
+        }
+
+        if (!"verify".equals(action) && ApiAuth.require(ctx) == null) {
             return;
         }
 
@@ -252,6 +270,11 @@ public final class TwoFactorHandler implements Handler {
         }
 
         TwoFactorService.clearFailures(bucket);
+
+        if (token.isAwaitingCode() && !TokenStore.confirmCode(token)) {
+            ctx.status(503).json(ApiPagination.error("The login could not be completed. Try again."));
+            return;
+        }
 
         Map<String, Object> response = ApiAuth.success();
         response.put("verified", true);

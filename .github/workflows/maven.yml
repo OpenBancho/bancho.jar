@@ -23,5 +23,5 @@ jobs:
       - name: Make wrapper executable
         run: chmod +x gradlew
 
-      - name: Build JAR
-        run: ./gradlew shadowJar --no-daemon
+      - name: Test and build JAR
+        run: ./gradlew test shadowJar --no-daemon

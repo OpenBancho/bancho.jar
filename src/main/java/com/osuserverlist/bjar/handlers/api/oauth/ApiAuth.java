@@ -95,6 +95,33 @@ public final class ApiAuth {
      * {@code require}.</p>
      */
     public static OAuthToken requireAllowUnverified(Context ctx) {
+        OAuthToken token = identify(ctx);
+
+        if (token == null) {
+            return null;
+        }
+
+        if (!isUsable(token)) {
+            unauthorized(ctx, "two_factor_required", "Send the code from your authenticator to "
+                    + "/api/v1/me/2fa with the action 'verify' first.");
+            return null;
+        }
+
+        return token;
+    }
+
+    /** Whether a token opens anything: one that still waits for an authenticator code does not. */
+    static boolean isUsable(OAuthToken token) {
+        return token != null && !token.isAwaitingCode();
+    }
+
+    /**
+     * Whose token this is, even while it waits for an authenticator code.
+     *
+     * <p>Only for saying who is logging in and for checking the code itself. Everything else
+     * goes through {@link #require(Context)}.
+     */
+    public static OAuthToken identify(Context ctx) {
         OAuthToken token = TokenStore.resolveAccess(bearer(ctx));
 
         if (token == null) {
@@ -135,7 +162,7 @@ public final class ApiAuth {
 
         OAuthToken token = TokenStore.resolveAccess(bearer);
 
-        if (token == null) {
+        if (!isUsable(token)) {
             return null;
         }
 

@@ -56,7 +56,7 @@ public final class UserInfoHandler implements Handler {
         // The one authenticated endpoint an unverified account may still call. It has to be:
         // this is where the website asks whether the account has been verified yet, and an
         // answer of "you are not verified" is useless if asking for it is itself a 401.
-        OAuthToken token = ApiAuth.requireAllowUnverified(ctx);
+        OAuthToken token = ApiAuth.identify(ctx);
 
         if (token == null) {
             return;
