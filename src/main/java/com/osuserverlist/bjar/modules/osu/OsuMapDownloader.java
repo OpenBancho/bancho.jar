@@ -69,6 +69,11 @@ public final class OsuMapDownloader {
         }
     }
 
+    /** Drops the stored copy, so that the next use downloads the current one. */
+    static void forget(long mapId) throws IOException {
+        Files.deleteIfExists(MAP_DIRECTORY.resolve(mapId + ".osu"));
+    }
+
     private static void scheduleDiskCache(Path mapFile, byte[] data, long mapId) {
         App.server.executor.submit(() -> {
             try {

@@ -32,6 +32,7 @@ import com.osuserverlist.bjar.server.MatchManager;
 import com.osuserverlist.bjar.server.PlayerManager;
 import com.osuserverlist.bjar.server.scheduler.BotPresenceTask;
 import com.osuserverlist.bjar.server.scheduler.PlayerCleanupTask;
+import com.osuserverlist.bjar.server.scheduler.MapsetRefreshTask;
 import com.osuserverlist.bjar.server.scheduler.RankSnapshotTask;
 import com.osuserverlist.bjar.server.scheduler.SendChannelInfoTask;
 
@@ -75,6 +76,8 @@ public class Server {
         // hours apart is often enough that a restart cannot lose a whole day,
         // and a repeat within the same day just overwrites its own row.
         executor.scheduleAtFixedRate(new RankSnapshotTask(), 30, 6 * 60 * 60, TimeUnit.SECONDS);
+
+        executor.scheduleWithFixedDelay(new MapsetRefreshTask(), 60, 5 * 60, TimeUnit.SECONDS);
 
         Player botPlayer = playerManager.getBotPlayer(1);
 

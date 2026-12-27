@@ -26,9 +26,10 @@ import lombok.AllArgsConstructor;
  * <p>The rules and the account creation itself live in
  * {@link RegistrationService}, shared with the website's registration endpoint,
  * so both doors into the server agree on what a valid account looks like. There
- * is no captcha here: the client cannot render one.
+ * is no captcha here: the client cannot render one. lazer.jar hands on the form
+ * of the lazer client, which is the same one without {@code check}.
  */
-@Host("osu.")
+@Host({"osu.", "server", ""})
 @Path("/users")
 @HttpMethod("POST")
 public class IngameRegistrationHandler implements Handler {

@@ -37,6 +37,17 @@ public class MapsetRepository {
         return mapset;
     }
 
+    /** Notes that osu! was asked about the set just now, also when there is no row for it yet. */
+    public static void markChecked(int id) {
+        MapsetEntity mapset = findById(id);
+        if (mapset == null) {
+            create(id);
+            return;
+        }
+        mapset.setLastOsuApiCheck(LocalDateTime.now());
+        DB.update(mapset);
+    }
+
     public static void updateLastOsuApiCheck(int id) {
         DB.find(MapsetEntity.class)
                 .where()

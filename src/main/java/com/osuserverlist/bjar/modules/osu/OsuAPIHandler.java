@@ -1,6 +1,7 @@
 package com.osuserverlist.bjar.modules.osu;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -108,12 +109,54 @@ public class OsuAPIHandler {
 
         try {
             Beatmap beatmap = osuAPI.getBeatmapByChecksum(md5).get();
+            long setId = beatmap.getBeatmapSetId();
 
-            scheduleMapsetCaching(beatmap.getBeatmapSetId());
+            // The set is stored but this version of the map is not: it was updated on osu!.
+            if (isMapsetCached(setId)) {
+                App.server.executor.submit(() -> refreshQuietly(setId));
+            } else {
+                scheduleMapsetCaching(setId);
+            }
 
             return BeatmapEntity.fromBeatmap(beatmap);
         } catch (BeatmapException e) {
             return null;
+        }
+    }
+
+    /** Whether there is a key to ask osu! with. */
+    public boolean isAvailable() {
+        return osuAPI != null;
+    }
+
+    /**
+     * Brings a stored set up to date with osu!.
+     *
+     * @throws RuntimeException when osu! cannot be reached
+     */
+    public void refreshMapset(long setId) {
+        Object lock = MAPSET_LOCKS.computeIfAbsent(setId, k -> new Object());
+
+        synchronized (lock) {
+            try {
+                List<BeatmapEntity> fresh;
+                try {
+                    fresh = osuAPI.getBeatmapSet(setId).get().getAsList().stream().map(BeatmapEntity::fromBeatmap).toList();
+                } catch (BeatmapException e) {
+                    fresh = List.of(); // no longer on osu!
+                }
+                MapsetRefresher.apply(setId, fresh);
+            } finally {
+                MAPSET_LOCKS.remove(setId, lock);
+            }
+        }
+    }
+
+    private void refreshQuietly(long setId) {
+        try {
+            refreshMapset(setId);
+        } catch (Exception e) {
+            logger.warn("Failed to refresh beatmap set {}: {}", setId, e.getMessage());
         }
     }
 
