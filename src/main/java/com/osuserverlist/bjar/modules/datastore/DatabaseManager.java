@@ -87,8 +87,17 @@ public class DatabaseManager {
     private void ensureScoresSchema() {
         try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
             addColumn(connection, statement, "scores", "lazer_mods", "text DEFAULT NULL");
+            // Scores that staff took away. The number of a removal is missing in the copy, so it is added after it.
+            statement.executeUpdate("CREATE TABLE IF NOT EXISTS `removed_scores` LIKE `scores`");
+            addColumn(connection, statement, "removed_scores", "removal_id", "int NOT NULL, ADD KEY `removed_scores_removal` (`removal_id`)");
+            statement.executeUpdate("CREATE TABLE IF NOT EXISTS `score_removals` ("
+                    + "`id` int NOT NULL AUTO_INCREMENT, `userid` int NOT NULL, `actor_id` int NOT NULL,"
+                    + " `kind` varchar(16) NOT NULL, `mode` tinyint NOT NULL, `score_id` bigint unsigned DEFAULT NULL,"
+                    + " `scores` int NOT NULL DEFAULT '0', `reason` varchar(512) NOT NULL DEFAULT '', `stats` text DEFAULT NULL,"
+                    + " `created_at` bigint NOT NULL, PRIMARY KEY (`id`), KEY `score_removals_userid` (`userid`)"
+                    + ") ENGINE = InnoDB DEFAULT CHARSET = utf8mb4");
         } catch (SQLException e) {
-            logger.error("The scores table could not be brought up to date", e);
+            logger.error("The score tables could not be brought up to date, staff cannot remove scores", e);
         }
     }
 

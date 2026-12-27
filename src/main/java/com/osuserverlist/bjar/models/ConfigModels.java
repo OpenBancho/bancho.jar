@@ -80,6 +80,9 @@ public class ConfigModels {
         private MenuIcon menuIcon = new MenuIcon();
         private WelcomeMessage welcomeMessage = new WelcomeMessage();
 
+        /** How many days a wipe or a deleted score can be undone. After that the scores are gone for good. */
+        private int scoreRestoreDays = 30;
+
         // Not part of server.toml: these start with the values of .env and presence.toml, see ServerSettings.start.
         private Stable stable;
         private Lazer lazer;

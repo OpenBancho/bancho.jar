@@ -541,6 +541,8 @@ public final class ApiDto {
     public static class WipeRequest {
         private int user_id;
         private int mode;
+        /** Shown with the removed scores and in the staff log. May be missing. */
+        private String reason;
     }
 
     @Data

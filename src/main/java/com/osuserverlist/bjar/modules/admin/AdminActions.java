@@ -13,9 +13,9 @@ import org.slf4j.LoggerFactory;
 
 import com.osuserverlist.bjar.App;
 import com.osuserverlist.bjar.models.database.GroupEntity;
-import com.osuserverlist.bjar.models.database.ScoreEntity;
 import com.osuserverlist.bjar.models.database.StatsEntity;
 import com.osuserverlist.bjar.models.database.UserEntity;
+import com.osuserverlist.bjar.models.essentials.ModeStats;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.models.osu.Privileges;
 import com.osuserverlist.bjar.modules.account.PasswordResetService;
@@ -25,10 +25,12 @@ import com.osuserverlist.bjar.modules.datastore.Redis;
 import com.osuserverlist.bjar.modules.main.GeoLocation;
 import com.osuserverlist.bjar.modules.recalc.BeatmapRecalculator;
 import com.osuserverlist.bjar.packets.server.UserServerPackets.UserSilencedPacket;
+import com.osuserverlist.bjar.packets.server.UserServerPackets.UserStatsPacket;
 import com.osuserverlist.bjar.packets.server.UtilServerPackets.NotificationPacket;
 import com.osuserverlist.bjar.repos.BeatmapRepository;
 import com.osuserverlist.bjar.repos.GroupRepository;
 import com.osuserverlist.bjar.repos.LogRepository;
+import com.osuserverlist.bjar.repos.ScoreRepository;
 import com.osuserverlist.bjar.repos.StatsRepository;
 import com.osuserverlist.bjar.repos.UserRepository;
 
@@ -50,6 +52,9 @@ public final class AdminActions {
 
     /** Leaderboard keys are written per game mode; bancho.jar tracks 9 of them. */
     public static final int MODE_COUNT = 9;
+
+    /** What the staff panel sends for a wipe of all of them. */
+    public static final int EVERY_MODE = -1;
 
     private static final String LEADERBOARD_KEY = "bjar:leaderboard:";
 
@@ -125,52 +130,74 @@ public final class AdminActions {
     // wipe
     // ------------------------------------------------------------------
 
-    /** @return {@code false} when the target user does not exist. */
-    public static boolean wipe(int actorId, int userId, int mode) {
+    /**
+     * The scores are kept aside, and {@link ScoreRemovals#restore} brings them back.
+     *
+     * @param mode a game mode, or {@link #EVERY_MODE}
+     * @return {@code false} when the target user does not exist.
+     */
+    public static boolean wipe(int actorId, int userId, int mode, String reason) {
         if (!UserRepository.exists(userId)) {
             return false;
         }
 
-        List<ScoreEntity> scores = DB.find(ScoreEntity.class)
-                .where()
-                .eq("user.id", userId)
-                .eq("mode", mode)
-                .findList();
-
-        if (!scores.isEmpty()) {
-            DB.deleteAll(scores);
+        int scores = 0;
+        for (int each = 0; each < MODE_COUNT; each++) {
+            if (mode == EVERY_MODE || mode == each) {
+                scores += ScoreRemovals.wipe(actorId, userId, each, reason);
+                Redis.getClient().zrem(LEADERBOARD_KEY + each, String.valueOf(userId));
+            }
         }
-
-        StatsEntity stats = StatsRepository.find(userId, mode);
-        if (stats != null) {
-            stats.setTotalScore(0L);
-            stats.setRankedScore(0L);
-            stats.setPp(0);
-            stats.setPlays(0);
-            stats.setPlaytime(0);
-            stats.setAccuracy(0f);
-            stats.setMaxCombo(0);
-            stats.setTotalHits(0);
-            stats.setReplayViews(0);
-            stats.setXhCount(0);
-            stats.setXCount(0);
-            stats.setShCount(0);
-            stats.setSCount(0);
-            stats.setACount(0);
-
-            StatsRepository.update(stats);
-        }
-
-        Redis.getClient().zrem(LEADERBOARD_KEY + mode, String.valueOf(userId));
 
         for (Player player : sessionsOf(userId)) {
             player.sendPacket(new NotificationPacket("Your statistics have been wiped."));
             App.server.playerManager.disconnect(player);
         }
 
-        logger.info("Admin <{}> wiped {} score(s) of user <{}> in mode <{}>",
-                actorId, scores.size(), userId, mode);
-        record(actorId, userId, "wipe", "Wiped " + scores.size() + " score(s) in mode " + mode + ".");
+        logger.info("Admin <{}> wiped {} score(s) of user <{}> in mode <{}>", actorId, scores, userId, mode);
+        record(actorId, userId, "wipe", "Wiped " + scores + " score(s) in " + (mode == EVERY_MODE ? "every mode" : "mode " + mode)
+                + (reason == null || reason.isBlank() ? "." : ": " + reason.trim()));
+
+        return true;
+    }
+
+    /** Works out weighted pp, accuracy and rank of one player in one mode. @return {@code false} without statistics there */
+    public static boolean recalculate(UserEntity user, int mode) {
+        StatsEntity stats = StatsRepository.find(user.getId(), mode);
+        if (stats == null) {
+            return false;
+        }
+
+        double weightedPp = ScoreRepository.calculateWeightedPp(user.getId(), mode);
+        double weightedAcc = ScoreRepository.calculateWeightedAccuracy(user.getId(), mode);
+        int newPp = (int) Math.round(weightedPp);
+
+        stats.setPp(newPp);
+        stats.setAccuracy((float) weightedAcc);
+        StatsRepository.update(stats);
+
+        boolean unrestricted = Privileges.has(user.getPrivileges(), Privileges.UNRESTRICTED);
+        try {
+            if (unrestricted) {
+                Redis.getClient().zadd(LEADERBOARD_KEY + mode, weightedPp, String.valueOf(user.getId()));
+            } else {
+                Redis.getClient().zrem(LEADERBOARD_KEY + mode, String.valueOf(user.getId()));
+            }
+        } catch (Exception ignored) {
+        }
+
+        Player live = App.server != null ? App.server.playerManager.getById(user.getId()) : null;
+        if (live != null && mode >= 0 && mode < live.getModeStats().length && live.getModeStats()[mode] != null) {
+            ModeStats ms = live.getModeStats()[mode];
+            ms.setPp(newPp);
+            ms.setAccuracy((float) weightedAcc);
+            try {
+                Long rank = Redis.getClient().zrevrank(LEADERBOARD_KEY + mode, String.valueOf(user.getId()));
+                ms.setGlobalRank(rank != null ? Math.toIntExact(rank) + 1 : 0);
+            } catch (Exception ignored) {
+            }
+            live.sendPacket(new UserStatsPacket(live));
+        }
 
         return true;
     }
@@ -707,7 +734,7 @@ public final class AdminActions {
      * Returns a snapshot of every live session belonging to a user. A snapshot is required
      * because callers disconnect players while iterating.
      */
-    private static List<Player> sessionsOf(int userId) {
+    static List<Player> sessionsOf(int userId) {
         List<Player> sessions = new ArrayList<>();
 
         for (Player player : App.server.playerManager.getAllSessions()) {

@@ -115,7 +115,7 @@ public class OsuSubmitModularHandler implements Handler {
         byte[] replayBytes = fileUpload != null ? fileUpload.content().readAllBytes() : null;
 
         GameMode realGameMode = GameMode.fromValue(s.getMode(), s.getMods());
-        boolean unrankedMods = hasUnrankedMods(s.getMods());
+        boolean unrankedMods = Mods.unranked(s.getMods());
 
         BeatmapEntity beatmap = server.osuAPIHandler.getBeatmapByHash(submitResponse.getUpdatedBeatmapHash());
         if (beatmap == null) {
@@ -460,14 +460,6 @@ public class OsuSubmitModularHandler implements Handler {
                 && s.getNgeki() >= 0
                 && s.getNkatu() >= 0
                 && s.getNmiss() >= 0;
-    }
-
-    private static boolean hasUnrankedMods(int mods) {
-        int unranked = Mods.Autoplay.getValue()
-                | Mods.Cinema.getValue()
-                | Mods.Target.getValue()
-                | Mods.ScoreV2.getValue();
-        return (mods & unranked) != 0;
     }
 
     private static boolean hasIncompatibleMods(int mods) {

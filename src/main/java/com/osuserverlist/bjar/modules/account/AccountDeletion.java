@@ -15,6 +15,7 @@ import com.osuserverlist.bjar.models.database.UserEntity;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.modules.admin.AdminActions;
 import com.osuserverlist.bjar.modules.admin.ProfileContent;
+import com.osuserverlist.bjar.modules.admin.ScoreRemovals;
 import com.osuserverlist.bjar.modules.clan.ClanService;
 import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
 import com.osuserverlist.bjar.modules.datastore.Redis;
@@ -34,6 +35,8 @@ public final class AccountDeletion {
     /** Table and the column with the player. Those of lazer.jar only exist where it has run. */
     private static final List<String[]> TABLES = List.of(
             new String[] { "scores", "userid" },
+            new String[] { "removed_scores", "userid" },
+            new String[] { "score_removals", "userid" },
             new String[] { "stats", "id" },
             new String[] { "relationships", "user1" },
             // Also the rows where somebody else befriended or blocked this account.
@@ -75,14 +78,15 @@ public final class AccountDeletion {
             }
         }
 
-        List<Long> scores = DB.sqlQuery("SELECT `id` FROM `scores` WHERE `userid` = :user").setParameter("user", userId)
-                .mapToScalar(Long.class).findList();
+        List<Long> scores = scoresIn("scores", userId);
+        List<Long> removed = scoresIn("removed_scores", userId);
         Set<String> present = new HashSet<>(DB.sqlQuery("SELECT LOWER(`TABLE_NAME`) FROM `information_schema`.`TABLES`"
                 + " WHERE `TABLE_SCHEMA` = DATABASE()").mapToScalar(String.class).findList());
 
         try (Transaction transaction = DB.beginTransaction()) {
             if (present.contains("performance_reports")) {
-                execute("DELETE FROM `performance_reports` WHERE `scoreid` IN (SELECT `id` FROM `scores` WHERE `userid` = :user)", userId);
+                execute("DELETE FROM `performance_reports` WHERE `scoreid` IN (SELECT `id` FROM `scores` WHERE `userid` = :user"
+                        + " UNION SELECT `id` FROM `removed_scores` WHERE `userid` = :user)", userId);
             }
             if (present.contains("lazer_comments")) {
                 // The row stays without its text, so the answers of others keep their place.
@@ -107,12 +111,20 @@ public final class AccountDeletion {
             for (long score : scores) {
                 Files.deleteIfExists(replaysDir.resolve(score + ".osr"));
             }
+            for (long score : removed) {
+                Files.deleteIfExists(ScoreRemovals.removedReplays().resolve(score + ".osr"));
+            }
         } catch (IOException e) {
             logger.error("Not every file of the deleted account <{}> could be removed", userId, e);
         }
 
         ClanService.deleteAccount(user);
         return scores.size();
+    }
+
+    private static List<Long> scoresIn(String table, int userId) {
+        return DB.sqlQuery("SELECT `id` FROM `" + table + "` WHERE `userid` = :user").setParameter("user", userId)
+                .mapToScalar(Long.class).findList();
     }
 
     private static void execute(String sql, int userId) {

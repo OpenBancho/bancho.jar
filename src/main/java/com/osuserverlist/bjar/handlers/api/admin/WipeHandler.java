@@ -28,7 +28,7 @@ public final class WipeHandler implements Handler {
     @Override
     @OpenApi(
         summary = "Wipe a player",
-        description = "Deletes every score and resets the stats of one game mode. Requires the admin scope and the ADMINISTRATOR privilege.",
+        description = "Takes away every score and resets the stats of one game mode. Both can be restored. Requires the admin scope and the ADMINISTRATOR privilege.",
         tags = { "Administration" },
         headers = {
             @OpenApiParam(
@@ -87,8 +87,8 @@ public final class WipeHandler implements Handler {
             return;
         }
 
-        if (mode == Integer.MIN_VALUE || mode < 0 || mode >= AdminActions.MODE_COUNT) {
-            ApiAuth.badRequest(ctx, "A mode between 0 and " + (AdminActions.MODE_COUNT - 1) + " is required.");
+        if (mode == Integer.MIN_VALUE || mode < AdminActions.EVERY_MODE || mode >= AdminActions.MODE_COUNT) {
+            ApiAuth.badRequest(ctx, "A mode between 0 and " + (AdminActions.MODE_COUNT - 1) + " is required, or -1 for every mode.");
             return;
         }
 
@@ -97,7 +97,7 @@ public final class WipeHandler implements Handler {
             return;
         }
 
-        if (!AdminActions.wipe(session.getUserId(), userId, mode)) {
+        if (!AdminActions.wipe(session.getUserId(), userId, mode, ApiAuth.stringField(body, "reason"))) {
             ApiAuth.notFound(ctx, "No such user.");
             return;
         }

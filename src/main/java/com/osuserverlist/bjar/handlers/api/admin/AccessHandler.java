@@ -107,6 +107,7 @@ public final class AccessHandler implements Handler {
 
         if (admin) {
             // Groups: creating them, editing them, and deciding who carries them.
+            sections.add("wipes");
             sections.add("groups");
             actions.add("groups");
 

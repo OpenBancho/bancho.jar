@@ -55,6 +55,8 @@ class ServerSettingsTest {
         refused("{\"stable\":{\"maxUploadMb\":0}}");
         refused("{\"stable\":{\"maxPendingSets\":-1}}");
         refused("{\"stable\":{\"maxClientAgeDays\":-1}}");
+        refused("{\"scoreRestoreDays\":0}");
+        refused("{\"scoreRestoreDays\":3651}");
         refused("{\"stable\":{\"port\":1}}");
         refused("{\"lazer\":{\"clientMode\":\"off\"}}");
         refused("{\"botStatuses\":[{\"actionStatus\":\"EDITING\",\"details\":\" \"}]}");

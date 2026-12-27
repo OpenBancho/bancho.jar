@@ -12,6 +12,7 @@ import com.osuserverlist.bjar.models.ConfigModels.ServerConfiguration;
 import com.osuserverlist.bjar.models.engine.ProductionLevel;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.modules.account.MailSettings;
+import com.osuserverlist.bjar.modules.admin.ScoreRemovals;
 import com.osuserverlist.bjar.modules.admin.ServerSettings;
 import com.osuserverlist.bjar.modules.calculations.Performance;
 import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
@@ -81,6 +82,7 @@ public class Server {
         executor.scheduleAtFixedRate(new RankSnapshotTask(), 30, 6 * 60 * 60, TimeUnit.SECONDS);
 
         executor.scheduleWithFixedDelay(ClientVersions::refresh, 1, 1, TimeUnit.HOURS);
+        executor.scheduleWithFixedDelay(ScoreRemovals::deleteExpired, 1, 60, TimeUnit.MINUTES);
         executor.scheduleWithFixedDelay(new MapsetRefreshTask(), 60, 5 * 60, TimeUnit.SECONDS);
 
         Player botPlayer = playerManager.getBotPlayer(1);

@@ -166,6 +166,10 @@ public final class ServerSettings {
             throw new Invalid("A welcome message holds characters the game cannot show.");
         }
 
+        if (settings.getScoreRestoreDays() < 1 || settings.getScoreRestoreDays() > 3650) {
+            throw new Invalid("Removed scores can be kept for 1 to 3650 days.");
+        }
+
         if (settings.getStable() != null) {
             validate(settings.getStable());
         }

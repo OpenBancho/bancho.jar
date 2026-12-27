@@ -145,4 +145,9 @@ public enum Mods {
     public static boolean hasMod(int mods, Mods mod) {
         return (mods & mod.getValue()) != 0;
     }
+
+    /** Scores with one of these never become the best score of a player. */
+    public static boolean unranked(int mods) {
+        return (mods & (Autoplay.value | Cinema.value | Target.value | ScoreV2.value)) != 0;
+    }
 }
