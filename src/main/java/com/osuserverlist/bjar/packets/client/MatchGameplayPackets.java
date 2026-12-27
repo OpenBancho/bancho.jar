@@ -20,6 +20,7 @@ import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchPlaye
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchPlayerSkippedPacket;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchScoreUpdatePacket;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchSkipPacket;
+import com.osuserverlist.bjar.server.MatchManager;
 
 /** Multiplayer gameplay start, loading, intro skip, live score relay, fail, and completion handlers. */
 public class MatchGameplayPackets {
@@ -108,12 +109,7 @@ public class MatchGameplayPackets {
     }
 
     public void sendMatchAllPlayersLoadedPacket(Match match) {
-        match.getPlayers().forEach(p -> {
-            MatchSlot slot = match.getSlot(p);
-            if (slot.getStatus() != SlotStatus.NO_MAP_LOADED.byteValue) {
-                p.sendPacket(new MatchAllPlayersLoadedPacket());
-            }
-        });
+        MatchManager.sendToPlaying(match, new MatchAllPlayersLoadedPacket());
     }
 
     @ClientPacket(ClientPackets.MATCH_SCORE_UPDATE)

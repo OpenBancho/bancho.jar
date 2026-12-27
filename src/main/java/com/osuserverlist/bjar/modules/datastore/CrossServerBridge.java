@@ -1,6 +1,6 @@
 package com.osuserverlist.bjar.modules.datastore;
 
-import java.util.Set;
+import java.util.List;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,6 +13,7 @@ import com.osuserverlist.bjar.handlers.osu.social.OsuReportHandler;
 import com.osuserverlist.bjar.models.essentials.Channel;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.SendMessagePacket;
+import com.osuserverlist.bjar.repos.MailRepository;
 import com.osuserverlist.bjar.packets.server.UserServerPackets.UserSilencedPacket;
 import com.osuserverlist.bjar.packets.server.UtilServerPackets.NotificationPacket;
 
@@ -28,7 +29,8 @@ public final class CrossServerBridge {
 
     public static final String CHANNEL = "bjar:events";
     public static final String SOURCE = "bancho";
-    private static final Set<String> PUBLIC_CHANNELS = Set.of("#osu", "#lobby", "#announce");
+    /** Channels that only exist on this server. All others are the ones of the database, which both servers have. */
+    private static final List<String> OWN_CHANNELS = List.of("#multi", "#spec", "#highlight");
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private static volatile boolean running = false;
@@ -99,6 +101,11 @@ public final class CrossServerBridge {
         }
     }
 
+    /** Whether lazer has this channel too. */
+    public static boolean isShared(String channel) {
+        return channel != null && channel.startsWith("#") && OWN_CHANNELS.stream().noneMatch(channel::startsWith);
+    }
+
     public static void handleEvent(Server server, String json) {
         JsonNode event = parseEvent(json);
         if (event == null || !event.hasNonNull("type")) {
@@ -112,7 +119,7 @@ public final class CrossServerBridge {
                     return;
                 }
                 String channelName = event.path("channel").asText("");
-                if (!PUBLIC_CHANNELS.contains(channelName)) {
+                if (!isShared(channelName)) {
                     return;
                 }
                 Channel channel = server.channelManager.get(channelName);
@@ -131,6 +138,12 @@ public final class CrossServerBridge {
                         p.sendPacket(packet);
                     }
                 });
+            }
+            case "private_message" -> {
+                if (!SOURCE.equals(event.path("source").asText(""))) {
+                    receivePrivateMessage(server, event.path("user_id").asInt(0), event.path("username").asText(""),
+                            event.path("target_id").asInt(0), event.path("message").asText(""));
+                }
             }
             // Already in the staff log: lazer.jar wrote it there
             case "report" -> OsuReportHandler.notifyStaff(event.path("reporter").asText(),
@@ -205,10 +218,50 @@ public final class CrossServerBridge {
     }
 
     public static void publishChatMessage(String channel, int userId, String username, String message) {
-        if (!PUBLIC_CHANNELS.contains(channel)) {
+        if (!isShared(channel)) {
             return;
         }
         publish(encodeChatMessage(channel, userId, username, message));
+    }
+
+    /** @param isMail whether it was written earlier, while the receiver was not online */
+    public static void publishPrivateMessage(int userId, String username, int targetId, String message, boolean isMail) {
+        ObjectNode node = MAPPER.createObjectNode();
+        node.put("type", "private_message");
+        node.put("source", SOURCE);
+        node.put("user_id", userId);
+        node.put("username", username == null ? "" : username);
+        node.put("target_id", targetId);
+        node.put("message", message == null ? "" : message);
+        node.put("mail", isMail);
+        publish(node.toString());
+    }
+
+    /** From lazer, which has checked already that neither of the two blocks the other. */
+    private static void receivePrivateMessage(Server server, int userId, String username, int targetId, String message) {
+        if (userId <= 0 || targetId <= 0 || username.isEmpty() || message.isEmpty()) {
+            return;
+        }
+        Player target = server.playerManager.getById(targetId);
+        if (target == null) {
+            // Not online in lazer either: the message waits until they are back.
+            if (server.lazerPlayers.getById(targetId) == null) {
+                MailRepository.create(userId, targetId, message);
+            }
+            return;
+        }
+        if (target.isBot()) {
+            return;
+        }
+        if (target.isFriendOnlyDms() && !target.getFriends().contains(userId)) {
+            publishPrivateMessage(server.botPlayer.getId(), server.botPlayer.getUsername(), userId, target.getUsername()
+                    + " is currently blocking private messages from people not on their friends list.", false);
+            return;
+        }
+        target.sendPacket(new SendMessagePacket(username, message, target.getUsername(), userId));
+        if (target.getAwayMessage() != null && !target.getAwayMessage().isBlank()) {
+            publishPrivateMessage(targetId, target.getUsername(), userId, "is away: " + target.getAwayMessage(), false);
+        }
     }
 
     private static void publish(String payload) {

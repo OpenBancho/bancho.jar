@@ -3,6 +3,7 @@ package com.osuserverlist.bjar.modules.osu;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 
 import org.slf4j.Logger;
@@ -26,14 +27,23 @@ public final class OsuMapDownloader {
 
     /** Whether {@link #downloadMap} finds the file without asking another server. */
     public static boolean isStored(long mapId) {
-        return BeatmapSubmissionService.isLocalId(mapId) || Files.exists(MAP_DIRECTORY.resolve(mapId + ".osu"));
+        return BeatmapSubmissionService.isLocalId(mapId) || isUsable(MAP_DIRECTORY.resolve(mapId + ".osu"));
+    }
+
+    /** An empty file is what is left of a failed download. It would give every play on the map 0pp for good. */
+    private static boolean isUsable(Path mapFile) {
+        try {
+            return Files.size(mapFile) > 0;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     public static byte[] downloadMap(long mapId) {
         Path mapFile = MAP_DIRECTORY.resolve(mapId + ".osu");
 
         try {
-            if (Files.exists(mapFile)) {
+            if (isUsable(mapFile)) {
                 return Files.readAllBytes(mapFile);
             }
 
@@ -63,6 +73,10 @@ public final class OsuMapDownloader {
                 }
 
                 byte[] data = response.body().bytes();
+                if (data.length == 0) {
+                    logger.warn("osu! has no file for map <{}>", mapId);
+                    return null;
+                }
 
                 scheduleDiskCache(mapFile, data, mapId);
 
@@ -82,7 +96,10 @@ public final class OsuMapDownloader {
     private static void scheduleDiskCache(Path mapFile, byte[] data, long mapId) {
         App.server.executor.submit(() -> {
             try {
-                Files.write(mapFile, data);
+                // Moved into place, so that nobody reads half a file.
+                Path part = Files.createTempFile(MAP_DIRECTORY, mapId + "-", ".part");
+                Files.write(part, data);
+                Files.move(part, mapFile, StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException e) {
                 logger.error("Failed to cache downloaded map to disk for ID: " + mapId, e);
             }

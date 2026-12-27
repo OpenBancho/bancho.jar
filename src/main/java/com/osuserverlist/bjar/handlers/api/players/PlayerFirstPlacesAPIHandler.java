@@ -50,7 +50,9 @@ public class PlayerFirstPlacesAPIHandler implements Handler {
             + "   JOIN `users` ou ON ou.`id` = o.`userid`"
             + "   WHERE o.`map_md5` = s.`map_md5` AND o.`mode` = s.`mode`"
             + "     AND o.`status` = 2 AND (ou.`priv` & 1) > 0"
-            + "     AND (o.`pp` > s.`pp` OR (o.`pp` = s.`pp` AND o.`id` < s.`id`))"
+            // The order of the leaderboards: pp in the relax modes, score in the others.
+            + "     AND IF(s.`mode` >= 4, o.`pp` > s.`pp` OR (o.`pp` = s.`pp` AND o.`id` < s.`id`),"
+            + "            o.`score` > s.`score` OR (o.`score` = s.`score` AND o.`id` < s.`id`))"
             + " )";
 
     @Override

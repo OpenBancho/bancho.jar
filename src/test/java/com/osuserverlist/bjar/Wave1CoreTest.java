@@ -127,12 +127,12 @@ class Wave1CoreTest {
         assertEquals(0, stats.getSCount());
         assertEquals(1, stats.getXCount());
 
-        // Clamped >= 0 even if previous grade count was already 0
+        // More pp with a lower score: the ranked score goes down, but a grade count never below 0
         Score worseDelta = new Score();
         worseDelta.setScore(700_000L);
         worseDelta.setGrade("A");
         stats.applyPersonalBest(worseDelta, 800_000L, "SH", 400.2, 0.985);
-        assertEquals(800_000L, stats.getRankedScore());
+        assertEquals(700_000L, stats.getRankedScore());
         assertEquals(0, stats.getShCount());
         assertEquals(1, stats.getACount());
     }

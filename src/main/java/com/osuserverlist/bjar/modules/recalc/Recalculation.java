@@ -328,16 +328,16 @@ public final class Recalculation {
         scoresChanged.add(changes.size());
     }
 
-    /** Where pp decides which play on a beatmap counts, another one may be the best now. */
+    /** The play with the most pp counts, and with other pp that may be another one now. */
     private static void chooseBestAgain() {
         for (SqlRow row : DB.sqlQuery("""
                 SELECT b.`id` AS old_best, b.`userid`, b.`mode`,
                        (SELECT c.`id` FROM `scores` c
                         WHERE c.`map_md5` = b.`map_md5` AND c.`status` = 1 AND c.`mode` = b.`mode` AND c.`userid` = b.`userid`
-                          AND c.`pp` > b.`pp` AND (b.`mode` >= 4 OR c.`lazer_score` > 0)
+                          AND c.`pp` > b.`pp`
                         ORDER BY c.`pp` DESC, c.`score` DESC LIMIT 1) AS new_best
                 FROM `scores` b
-                WHERE b.`status` = 2 AND (b.`mode` >= 4 OR b.`lazer_score` > 0)
+                WHERE b.`status` = 2
                 HAVING new_best IS NOT NULL
                 """).findList()) {
             ScoreRemovals.replaceBest(row.getInteger("userid"), row.getInteger("mode"), row.getLong("old_best"), row.getLong("new_best"));

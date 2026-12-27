@@ -18,11 +18,10 @@ public class PlayerCleanupTask implements Runnable {
 
     /**
      * How long a session may stay silent before it is considered dead. The
-     * client talks to the server every few seconds, so anything past a few
-     * minutes means the connection is gone; the generous window is there
-     * for players on bad connections.
+     * client is never silent for more than five minutes. A crashed game keeps
+     * its account from logging in to lazer until this is over.
      */
-    private static final long SESSION_SILENCE_LIMIT = 300_000L * 5;
+    private static final long SESSION_SILENCE_LIMIT = 6 * 60_000L;
 
     @Override
     public void run() {

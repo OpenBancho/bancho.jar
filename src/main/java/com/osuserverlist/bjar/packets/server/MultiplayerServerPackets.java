@@ -101,7 +101,7 @@ public class MultiplayerServerPackets {
         @Override
         public void write(NewMatchPacket packet, BanchoPacketWriter writer, Player player) {
             writer.startPacket(ServerPackets.NEW_MATCH);
-            writer.writeMatch(packet.getMatch());
+            writer.writeMatch(packet.getMatch(), player);
             writer.endPacket();
         }
     }
@@ -111,7 +111,7 @@ public class MultiplayerServerPackets {
         @Override
         public void write(MatchUpdatePacket packet, BanchoPacketWriter writer, Player player) {
             writer.startPacket(ServerPackets.UPDATE_MATCH);
-            writer.writeMatch(packet.getMatch());
+            writer.writeMatch(packet.getMatch(), player);
             writer.endPacket();
         }
     }
@@ -121,7 +121,7 @@ public class MultiplayerServerPackets {
         @Override
         public void write(MatchStartClientPacket packet, BanchoPacketWriter writer, Player player) {
             writer.startPacket(ServerPackets.MATCH_START);
-            writer.writeMatch(packet.getMatch());
+            writer.writeMatch(packet.getMatch(), player);
             writer.endPacket();
         }
     }
@@ -131,7 +131,7 @@ public class MultiplayerServerPackets {
         @Override
         public void write(MatchJoinSuccessPacket packet, BanchoPacketWriter writer, Player player) {
             writer.startPacket(ServerPackets.MATCH_JOIN_SUCCESS);
-            writer.writeMatch(packet.getMatch());
+            writer.writeMatch(packet.getMatch(), player);
             writer.endPacket();
         }
     }

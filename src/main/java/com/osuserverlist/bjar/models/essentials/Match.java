@@ -6,6 +6,7 @@ import java.util.concurrent.ScheduledFuture;
 
 import com.osuserverlist.bjar.App;
 import com.osuserverlist.bjar.Server;
+import com.osuserverlist.bjar.models.osu.Mods;
 import com.osuserverlist.bjar.models.osu.match.MatchScoringType;
 import com.osuserverlist.bjar.models.osu.match.MatchSpecialMode;
 import com.osuserverlist.bjar.models.osu.match.MatchTeamType;
@@ -86,6 +87,37 @@ public class Match {
         return match;
     }
 
+    /** Makes a room out of what a client asked for. Who sits where, who is the host and what goes on is not up to the client. */
+    public void prepareNew(int hostId) {
+        this.hostId = hostId;
+        inProgress = false;
+        for (MatchSlot slot : slots) {
+            boolean locked = slot.getStatus() == SlotStatus.LOCKED.byteValue;
+            slot.reset();
+            if (locked) {
+                slot.setStatus(SlotStatus.LOCKED.byteValue);
+            }
+        }
+        if (getFreeSlot() == null) {
+            slots[0].reset();
+        }
+    }
+
+    /** Gives a player the first free seat. @return false when the room is full */
+    public boolean seat(Player player) {
+        Integer free = getFreeSlot();
+        if (free == null) {
+            return false;
+        }
+        MatchSlot slot = slots[free];
+        slot.reset();
+        slot.setPlayerId(player.getId());
+        slot.setStatus(SlotStatus.NOT_READY.byteValue);
+        slot.setTeam(startTeam());
+        players.add(player);
+        return true;
+    }
+
     /** @return false when the new slot is not free */
     public boolean move(int from, int to) {
         if (to < 0 || to >= MAX_SLOTS || slots[to].getStatus() != SlotStatus.OPEN.byteValue) {
@@ -111,11 +143,42 @@ public class Match {
             return;
         }
         teamType = type;
-        byte team = hasTeams() ? MatchTeams.RED.byteValue : MatchTeams.NEUTRAL.byteValue;
+        byte team = startTeam();
         for (MatchSlot slot : slots) {
             if (slot.getPlayerId() != 0) {
                 slot.setTeam(team);
             }
+        }
+    }
+
+    private byte startTeam() {
+        return hasTeams() ? MatchTeams.RED.byteValue : MatchTeams.NEUTRAL.byteValue;
+    }
+
+    /**
+     * Turns free mod on or off. With it only the mods that change the speed belong to the room, and all others to the players.
+     * Without it the room plays with what the host had.
+     */
+    public void changeSpecialMode(MatchSpecialMode mode) {
+        if (mode == specialMode) {
+            return;
+        }
+        specialMode = mode;
+        boolean freeMod = mode == MatchSpecialMode.FREE_MOD;
+        if (!freeMod) {
+            mods &= Mods.SPEED_CHANGING_MODS;
+        }
+        for (MatchSlot slot : slots) {
+            if (slot.getPlayerId() == 0) {
+                continue;
+            }
+            if (!freeMod && slot.getPlayerId() == hostId) {
+                mods |= slot.getMods();
+            }
+            slot.setMods(freeMod ? mods & ~Mods.SPEED_CHANGING_MODS : 0);
+        }
+        if (freeMod) {
+            mods &= Mods.SPEED_CHANGING_MODS;
         }
     }
 
@@ -155,8 +218,7 @@ public class Match {
     public boolean isLoaded() {
         for(int i = 0; i < MAX_SLOTS; i++) {
             MatchSlot slot = slots[i];
-            if(slot.getPlayerId() == 0) continue;
-            if(slot.getStatus() == SlotStatus.NO_MAP_LOADED.value) continue;
+            if(slot.getStatus() != SlotStatus.PLAYING.byteValue) continue;
             if(!slot.isLoaded()) return false;
         }
         return true;

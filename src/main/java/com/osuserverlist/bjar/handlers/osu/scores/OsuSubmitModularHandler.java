@@ -5,7 +5,10 @@ import java.nio.file.Files;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
@@ -17,7 +20,9 @@ import com.osuserverlist.bjar.models.database.AchievementEntity;
 import com.osuserverlist.bjar.models.database.BeatmapEntity;
 import com.osuserverlist.bjar.models.database.ScoreEntity;
 import com.osuserverlist.bjar.models.database.StatsEntity;
+import com.osuserverlist.bjar.models.database.StatsId;
 import com.osuserverlist.bjar.models.essentials.ModeStats;
+import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.models.essentials.Score;
 import com.osuserverlist.bjar.models.osu.GameMode;
@@ -41,6 +46,8 @@ import com.osuserverlist.bjar.plugin.OnlinePlayer;
 import com.osuserverlist.bjar.plugin.api.ScoreEvent;
 import com.osuserverlist.bjar.plugin.api.ScoreSubmission;
 
+import io.ebean.DB;
+import io.ebean.Transaction;
 import io.javalin.http.Context;
 import io.javalin.http.Handler;
 import io.javalin.http.UploadedFile;
@@ -52,8 +59,8 @@ public class OsuSubmitModularHandler implements Handler {
 
     private final static Logger logger = LoggerFactory.getLogger(OsuSubmitModularHandler.class);
 
-    /** How long an identical submission is treated as a replay of the previous one. */
-    private static final int DUPLICATE_WINDOW_SECONDS = 60;
+    /** The scores of a player are stored one after the other, or the same one sent twice at once would count twice. */
+    private static final Map<Integer, Object> LOCKS = new ConcurrentHashMap<>();
 
     /** Empty when it cannot be read: judging that is up to the plugins, a score alone does not need it. */
     private static String clientHash(SubmitResponse submitResponse, byte[] aesKey) {
@@ -114,9 +121,6 @@ public class OsuSubmitModularHandler implements Handler {
         // Read on the request thread before ctx returns; Jetty closes temp multipart streams afterwards.
         byte[] replayBytes = fileUpload != null ? fileUpload.content().readAllBytes() : null;
 
-        GameMode realGameMode = GameMode.fromValue(s.getMode(), s.getMods());
-        boolean unrankedMods = Mods.unranked(s.getMods());
-
         BeatmapEntity beatmap = server.osuAPIHandler.getBeatmapByHash(submitResponse.getUpdatedBeatmapHash());
         if (beatmap == null) {
             ctx.status(400).result("Beatmap not found.");
@@ -126,7 +130,7 @@ public class OsuSubmitModularHandler implements Handler {
         s.setBeatmapId(beatmap.getId());
 
         double pp = 0.0;
-        if (!unrankedMods) {
+        if (!Mods.unranked(s.getMods())) {
             byte[] mapData = OsuMapDownloader.downloadMap(s.getBeatmapId());
             pp = server.performance.calculate(s, mapData);
         }
@@ -143,8 +147,17 @@ public class OsuSubmitModularHandler implements Handler {
 
         s.setChecksum(clientChecksum);
 
-        if (ScoreRepository.existsRecentByChecksum(
-                p.getId(), s.getChecksum(), LocalDateTime.now().minusSeconds(DUPLICATE_WINDOW_SECONDS))) {
+        synchronized (LOCKS.computeIfAbsent(p.getId(), id -> new Object())) {
+            store(ctx, server, p, s, beatmap, submitResponse, data, clientHash(submitResponse, aesKey), replayBytes);
+        }
+    }
+
+    private void store(Context ctx, Server server, Player p, Score s, BeatmapEntity beatmap, SubmitResponse submitResponse,
+            String[] data, String clientHash, byte[] replayBytes) {
+        GameMode realGameMode = GameMode.fromValue(s.getMode(), s.getMods());
+        boolean unrankedMods = Mods.unranked(s.getMods());
+
+        if (ScoreRepository.existsByChecksum(p.getId(), s.getChecksum())) {
 
             logger.warn("Ignored a duplicate submission from player {} (checksum {})", p, s.getChecksum());
 
@@ -156,7 +169,7 @@ public class OsuSubmitModularHandler implements Handler {
         }
 
         String refusal = server.plugins.scoreRefusal(new ScoreSubmission(p.getId(), p.getUsername(), List.of(data),
-                submitResponse.getOsuVersion(), clientHash(submitResponse, aesKey), Objects.requireNonNullElse(submitResponse.getUniqueIds(), ""),
+                submitResponse.getOsuVersion(), clientHash, Objects.requireNonNullElse(submitResponse.getUniqueIds(), ""),
                 Objects.requireNonNullElse(submitResponse.getStoryboardMd5(), ""), submitResponse.getUpdatedBeatmapHash()));
         if (refusal != null) {
             logger.warn("A plugin refused a score of player {}: {}", p, refusal);
@@ -171,15 +184,7 @@ public class OsuSubmitModularHandler implements Handler {
         Score bestScore = (bestScoreEntity != null) ? Score.fromEntity(bestScoreEntity, beatmap) : null;
 
         boolean hasPreviousBest = bestScore != null;
-        boolean ppRankedMode = realGameMode.getValue() >= 4;
-
-        boolean isBetterScore = !hasPreviousBest
-                || (ppRankedMode
-                        ? (s.getPp() > bestScore.getPp()
-                                || (Double.compare(s.getPp(), bestScore.getPp()) == 0
-                                        && s.getScore() > bestScore.getScore()))
-                        : s.getScore() > bestScore.getScore());
-        boolean isPersonalBest = s.isPassed() && !unrankedMods && isBetterScore;
+        boolean isPersonalBest = s.isPassed() && !unrankedMods && (!hasPreviousBest || s.beats(bestScore));
 
         int prevMapRank = 0;
         if (hasPreviousBest) {
@@ -218,7 +223,15 @@ public class OsuSubmitModularHandler implements Handler {
         scoreEntity.setGrade(s.getGrade());
         scoreEntity.setPerfect(s.isPerfect());
 
-        ScoreRepository.save(scoreEntity);
+        try (Transaction transaction = DB.beginTransaction()) {
+            ScoreRepository.save(scoreEntity);
+            // Demote the old personal best to passed non-PB so mod leaderboards still see it.
+            if (isPersonalBest && bestScoreEntity != null) {
+                bestScoreEntity.setStatus(1);
+                ScoreRepository.save(bestScoreEntity);
+            }
+            transaction.commit();
+        }
 
         Long newScoreId = scoreEntity.getId();
         if (newScoreId == null) {
@@ -227,12 +240,6 @@ public class OsuSubmitModularHandler implements Handler {
         }
 
         s.setId(newScoreId);
-
-        // Demote the old personal best to passed non-PB so mod leaderboards still see it.
-        if (isPersonalBest && bestScoreEntity != null) {
-            bestScoreEntity.setStatus(1);
-            ScoreRepository.save(bestScoreEntity);
-        }
 
         // The counters of the map itself. Every submission is a play, only
         // a finished one is a pass. Nothing ever called these, so every map
@@ -264,6 +271,7 @@ public class OsuSubmitModularHandler implements Handler {
                 announceChannel.getPlayers().forEach(pl -> {
                     pl.sendPacket(new SendMessagePacket(p.getUsername(), ann, "#announce", p.getId()));
                 });
+                CrossServerBridge.publishChatMessage("#announce", p.getId(), p.getUsername(), ann);
             }
         }
 
@@ -319,8 +327,7 @@ public class OsuSubmitModularHandler implements Handler {
 
         if (isPersonalBest) {
             chart2.add(addChart("rank", oldStats.getGlobalRank(), playerStats.getGlobalRank()));
-            chart2.add(addChart("accuracy", (int) (oldStats.getAccuracy() * 100),
-                    (int) (playerStats.getAccuracy() * 100)));
+            chart2.add(addChart("accuracy", percent(oldStats.getAccuracy()), percent(playerStats.getAccuracy())));
             chart2.add(addChart("maxCombo", oldStats.getMaxCombo(), playerStats.getMaxCombo()));
             chart2.add(addChart("rankedScore", oldStats.getRankedScore(), playerStats.getRankedScore()));
             chart2.add(addChart("totalScore", oldStats.getTotalScore(), playerStats.getTotalScore()));
@@ -328,8 +335,7 @@ public class OsuSubmitModularHandler implements Handler {
         } else {
             long curRank = playerStats.getGlobalRank();
             chart2.add(addChart("rank", curRank, curRank));
-            chart2.add(addChart("accuracy", (int) (playerStats.getAccuracy() * 100),
-                    (int) (playerStats.getAccuracy() * 100)));
+            chart2.add(addChart("accuracy", percent(playerStats.getAccuracy()), percent(playerStats.getAccuracy())));
             chart2.add(addChart("maxCombo", playerStats.getMaxCombo(), playerStats.getMaxCombo()));
             chart2.add(addChart("rankedScore", playerStats.getRankedScore(), playerStats.getRankedScore()));
             chart2.add(addChart("totalScore", playerStats.getTotalScore(), playerStats.getTotalScore()));
@@ -406,23 +412,28 @@ public class OsuSubmitModularHandler implements Handler {
             }
 
             StatsEntity statsEntity = StatsRepository.find(p.getId(), realGameMode.getValue());
-            if (statsEntity != null) {
-                statsEntity.setPlays(playerStats.getPlayCount());
-                statsEntity.setTotalScore(playerStats.getTotalScore());
-                statsEntity.setRankedScore(playerStats.getRankedScore());
-                statsEntity.setAccuracy(playerStats.getAccuracy());
-                statsEntity.setMaxCombo(playerStats.getMaxCombo());
-                statsEntity.setPp(playerStats.getPp());
-                statsEntity.setTotalHits(playerStats.getTotalHits());
-                statsEntity.setPlaytime(playerStats.getPlaytime());
-                statsEntity.setXhCount(playerStats.getXhCount());
-                statsEntity.setXCount(playerStats.getXCount());
-                statsEntity.setShCount(playerStats.getShCount());
-                statsEntity.setSCount(playerStats.getSCount());
-                statsEntity.setACount(playerStats.getACount());
-                StatsRepository.update(statsEntity);
+            boolean firstOfMode = statsEntity == null;
+            if (firstOfMode) {
+                statsEntity = new StatsEntity();
+                statsEntity.setId(new StatsId(p.getId(), realGameMode.getValue()));
+            }
+            statsEntity.setPlays(playerStats.getPlayCount());
+            statsEntity.setTotalScore(playerStats.getTotalScore());
+            statsEntity.setRankedScore(playerStats.getRankedScore());
+            statsEntity.setAccuracy(playerStats.getAccuracy());
+            statsEntity.setMaxCombo(playerStats.getMaxCombo());
+            statsEntity.setPp(playerStats.getPp());
+            statsEntity.setTotalHits(playerStats.getTotalHits());
+            statsEntity.setPlaytime(playerStats.getPlaytime());
+            statsEntity.setXhCount(playerStats.getXhCount());
+            statsEntity.setXCount(playerStats.getXCount());
+            statsEntity.setShCount(playerStats.getShCount());
+            statsEntity.setSCount(playerStats.getSCount());
+            statsEntity.setACount(playerStats.getACount());
+            if (firstOfMode) {
+                StatsRepository.save(statsEntity);
             } else {
-                logger.warn("Missing stats row for player {} mode {}", p.getId(), realGameMode.getValue());
+                StatsRepository.update(statsEntity);
             }
 
             if (!newlyUnlocked.isEmpty()) {
@@ -468,6 +479,10 @@ public class OsuSubmitModularHandler implements Handler {
                 || (Mods.hasMod(mods, Mods.Relax) && Mods.hasMod(mods, Mods.Relax2))
                 || (Mods.hasMod(mods, Mods.SuddenDeath) && Mods.hasMod(mods, Mods.NoFail))
                 || (Mods.hasMod(mods, Mods.Perfect) && Mods.hasMod(mods, Mods.NoFail));
+    }
+
+    private static String percent(double accuracy) {
+        return String.format(Locale.ROOT, "%.2f", accuracy * 100);
     }
 
     private String addChart(String name, Object prev, Object after) {

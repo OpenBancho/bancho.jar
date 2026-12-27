@@ -3,6 +3,7 @@ package com.osuserverlist.bjar.repos;
 import java.util.List;
 
 import com.osuserverlist.bjar.models.database.UserEntity;
+import com.osuserverlist.bjar.modules.account.RegistrationService;
 
 import io.ebean.DB;
 
@@ -12,10 +13,11 @@ public final class UserRepository {
         return DB.find(UserEntity.class, id);
     }
 
+    /** Capitals do not matter, and "_" may stand for a space, as everywhere in osu!. */
     public static UserEntity findByName(String name) {
         return DB.find(UserEntity.class)
                 .where()
-                .eq("name", name)
+                .eq("safeName", RegistrationService.safeNameOf(name))
                 .findOne();
     }
 

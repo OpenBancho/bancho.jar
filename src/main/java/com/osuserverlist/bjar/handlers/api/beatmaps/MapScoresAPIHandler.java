@@ -161,7 +161,7 @@ public class MapScoresAPIHandler implements Handler {
             where.in("user.id", friendIds);
         }
 
-        String orderBy = mode >= 4 ? "pp desc, score desc" : "score desc";
+        String orderBy = mode >= 4 ? "pp desc, score desc, id" : "score desc, id";
         PagedList<ScoreEntity> paged = where
                 .orderBy(orderBy)
                 .setFirstRow(offset)

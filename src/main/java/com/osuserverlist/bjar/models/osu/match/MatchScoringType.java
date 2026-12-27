@@ -18,7 +18,7 @@ public enum MatchScoringType {
                 return type;
             }
         }
-        return null;
+        return SCORE; // a broken value of a client must not break the room
     }
 
 }

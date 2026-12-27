@@ -42,4 +42,13 @@ public final class IngameLoginRepository {
                 .orderBy("dateTime desc")
                 .findList();
     }
+
+    /** Whether the player has been online from this address before. */
+    public static boolean isKnownAddress(String safeName, String ip) {
+        return DB.find(IngameLoginEntity.class)
+                .where()
+                .eq("user.safeName", safeName)
+                .eq("ip", ip)
+                .exists();
+    }
 }

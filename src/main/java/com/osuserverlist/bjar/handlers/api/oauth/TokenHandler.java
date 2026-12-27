@@ -11,11 +11,13 @@ import org.jetbrains.annotations.NotNull;
 import com.osuserverlist.bjar.models.api.ApiDto;
 import com.osuserverlist.bjar.models.database.UserEntity;
 import com.osuserverlist.bjar.modules.account.EmailVerification;
+import com.osuserverlist.bjar.modules.account.RegistrationService;
 import com.osuserverlist.bjar.modules.account.TotpService;
 import com.osuserverlist.bjar.modules.api.TokenStore;
 import com.osuserverlist.bjar.modules.main.WebEngine;
 import com.osuserverlist.bjar.modules.main.WebEngine.Host;
 import com.osuserverlist.bjar.modules.main.WebEngine.Path;
+import com.osuserverlist.bjar.repos.IngameLoginRepository;
 import com.osuserverlist.bjar.repos.UserRepository;
 
 import io.javalin.http.Context;
@@ -112,9 +114,13 @@ public final class TokenHandler implements Handler {
         }
 
         String ip = com.osuserverlist.bjar.modules.util.ClientIp.of(ctx);
-        String userKey = "user:" + username.trim().toLowerCase();
+        // As in LoginHandler: the limit of the account must not lock the player out who owns it.
+        String safeName = RegistrationService.safeNameOf(username.trim());
+        String userKey = "user:" + safeName;
+        String userHereKey = userKey + "|" + ip;
 
-        if (IP_LIMIT.isBlocked("ip:" + ip) || USER_LIMIT.isBlocked(userKey)) {
+        if (IP_LIMIT.isBlocked("ip:" + ip) || USER_LIMIT.isBlocked(userHereKey)
+                || (USER_LIMIT.isBlocked(userKey) && !IngameLoginRepository.isKnownAddress(safeName, ip))) {
             ctx.header("Retry-After", "900");
             oauthError(ctx, 429, "too_many_requests", "Too many failed attempts. Try again in 15 minutes.");
             return;
@@ -125,6 +131,7 @@ public final class TokenHandler implements Handler {
         if (user == null || user.getPasswordHash() == null || !checkPassword(user, passwordMd5)) {
             IP_LIMIT.record("ip:" + ip);
             USER_LIMIT.record(userKey);
+            USER_LIMIT.record(userHereKey);
             // Deliberately identical for unknown users and wrong passwords.
             logger.warn("Rejected a token request for <{}> from <{}>", username, com.osuserverlist.bjar.modules.util.ClientIp.of(ctx));
             oauthError(ctx, 401, "invalid_grant", "Invalid credentials.");
@@ -132,6 +139,7 @@ public final class TokenHandler implements Handler {
         }
 
         USER_LIMIT.reset(userKey);
+        USER_LIMIT.reset(userHereKey);
         if (EmailVerification.blocks(user)) {
             EmailVerification.sendLink(user);
         }

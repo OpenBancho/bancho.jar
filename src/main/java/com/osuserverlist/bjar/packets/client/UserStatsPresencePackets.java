@@ -23,6 +23,12 @@ public class UserStatsPresencePackets {
 
     private final static Logger logger = LoggerFactory.getLogger(UserStatsPresencePackets.class);
 
+    /** In this client or in lazer. */
+    private static Player online(int id) {
+        Player here = App.server.playerManager.getById(id);
+        return here != null ? here : App.server.lazerPlayers.getById(id);
+    }
+
     @ClientPacket(ClientPackets.USER_PRESENCE_REQUEST)
     public boolean userPresenceRequest(BanchoPacket packet, BanchoPacketReader reader, Player player) throws IOException {
         List<Integer> userIds = reader.readIntList();
@@ -31,7 +37,7 @@ public class UserStatsPresencePackets {
 
         for (Integer userId : userIds) {
 
-            Player requestedPlayer = App.server.playerManager.getById(userId);
+            Player requestedPlayer = online(userId);
 
             if (requestedPlayer != null && !requestedPlayer.isRestricted()) {
                 player.sendPacket(new UserPresencePacket(requestedPlayer));
@@ -56,20 +62,20 @@ public class UserStatsPresencePackets {
                 player.sendPacket(new UserPresencePacket(online));
             }
         }
+        App.server.lazerPlayers.getAll().forEach(online -> player.sendPacket(new UserPresencePacket(online)));
         return true;
     }
 
     @ClientPacket(ClientPackets.RECEIVE_UPDATES)
     public boolean receiveUpdates(BanchoPacket packet, BanchoPacketReader reader, Player player) throws IOException {
         int presenceFilter = reader.readInt();
-        PresenceFilter filter = PresenceFilter.values()[presenceFilter];
 
-        if(filter == null) {
+        if (presenceFilter < 0 || presenceFilter >= PresenceFilter.values().length) {
             logger.warn("Player {} send invalid presence filter value {}", player, presenceFilter);
             return true;
         }
 
-        player.setPresenceFilter(filter.id);
+        player.setPresenceFilter(PresenceFilter.values()[presenceFilter].id);
         return true;
     }
 
@@ -80,9 +86,9 @@ public class UserStatsPresencePackets {
         userIds.forEach(id -> {
             if(player.getId() == id) return;
 
-            Player requestedPlayer = App.server.playerManager.getById(id);
+            Player requestedPlayer = online(id);
 
-            if (requestedPlayer != null) {
+            if (requestedPlayer != null && !requestedPlayer.isRestricted()) {
                 player.sendPacket(new UserStatsPacket(requestedPlayer));
             }
         });
@@ -120,8 +126,13 @@ public class UserStatsPresencePackets {
         player.setGameMode(gameMode);
         player.setBeatmapId(beatmapId);
 
-        for (Player onlinePlayer : App.server.playerManager.getAllSessions()) {
-            onlinePlayer.sendPacket(new UserStatsPacket(player));
+        if (player.isRestricted()) {
+            // Nobody else sees a restricted player.
+            player.sendPacket(new UserStatsPacket(player));
+        } else {
+            for (Player onlinePlayer : App.server.playerManager.getAllSessions()) {
+                onlinePlayer.sendPacket(new UserStatsPacket(player));
+            }
         }
 
         WebSpectate.onAction(player);

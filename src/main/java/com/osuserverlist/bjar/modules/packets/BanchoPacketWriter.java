@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.osuserverlist.bjar.models.essentials.Match;
+import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.models.osu.match.MatchSpecialMode;
 import com.osuserverlist.bjar.models.osu.replay.ScoreFrame;
 import com.osuserverlist.bjar.modules.packets.ServerPacketEngine.ServerPackets;
@@ -198,23 +199,32 @@ public class BanchoPacketWriter {
      * Writes a osu! Match object to the output stream. Match objects represent the state of a multiplayer match, including player slots, host information, and match settings.
      *
      * @param match The Match object containing the match data to write.
+     * @param reader Who gets it. The password is only for the people in the room, everybody else just learns that there is one.
      */
-    public void writeMatch(Match match) {
+    public void writeMatch(Match match, Player reader) {
         writeShort(match.getMatchId());
         writeBoolean(match.isInProgress());
         writeByte(match.getMatchType().value);
         writeInt(match.getMods());
 
         writeString(match.getRoomName());
-        writeString(match.getRoomPassword());
+        String password = match.getRoomPassword();
+        if (password == null || password.isEmpty() || match.getPlayers().contains(reader) || match.getReferees().contains(reader)) {
+            writeString(password);
+        } else {
+            writeByte(0x0b);
+            writeByte(0);
+        }
         writeString(match.getBeatmapName());
         writeInt(match.getBeatmapId());
         writeString(match.getBeatmapChecksum());
 
-        // Slot statuses
+        // Slot statuses. They also decide which ids follow, so both have to come from the same moment.
+        byte[] statuses = new byte[Match.MAX_SLOTS];
         for (int i = 0; i < Match.MAX_SLOTS; i++) {
-            writeByte(match.getSlots()[i].getStatus());
+            statuses[i] = match.getSlots()[i].getStatus();
         }
+        writeBytes(statuses);
 
         // Slot teams
         for (int i = 0; i < Match.MAX_SLOTS; i++) {
@@ -223,7 +233,7 @@ public class BanchoPacketWriter {
 
         // Player IDs (only for occupied slots)
         for (int i = 0; i < Match.MAX_SLOTS; i++) {
-            if ((match.getSlots()[i].getStatus() & 0x7C) > 0) {
+            if ((statuses[i] & 0x7C) > 0) {
                 writeInt(match.getSlots()[i].getPlayerId());
             }
         }

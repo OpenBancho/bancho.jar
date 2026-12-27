@@ -1,6 +1,7 @@
 package com.osuserverlist.bjar.server;
 
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -16,12 +17,12 @@ import com.osuserverlist.bjar.models.essentials.ModeStats;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.models.osu.Privileges;
 import com.osuserverlist.bjar.modules.account.ClientExclusivity;
+import com.osuserverlist.bjar.modules.account.RegistrationService;
 import com.osuserverlist.bjar.modules.irc.IrcPlayer;
 import com.osuserverlist.bjar.modules.spectate.WebSpectate;
+import com.osuserverlist.bjar.packets.client.SpectatePackets;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelRevokedPacket;
 import com.osuserverlist.bjar.packets.server.LoginServerPackets.SilenceInfoPacket;
-import com.osuserverlist.bjar.packets.server.SpectateServerPackets.FellowSpectatorLeftPacket;
-import com.osuserverlist.bjar.packets.server.SpectateServerPackets.SpectatorLeftPacket;
 import com.osuserverlist.bjar.packets.server.UserServerPackets.UserQuitPacket;
 import com.osuserverlist.bjar.repos.UserRepository;
 
@@ -32,13 +33,20 @@ public class PlayerManager {
 
     public void add(Player player) {
         onlineSessions.put(player.getOsuToken(), player);
-        apiIdentMap.put(player.getApiIdent(), player);
+        // The game itself comes before the tournament clients of the same account.
+        apiIdentMap.merge(identKey(player.getApiIdent()), player,
+                (old, added) -> added.isTourneyClient() && !old.isTourneyClient() ? old : added);
         onlinePlayers.add(player);
 
         if (tracksExclusivity(player)) {
             ClientExclusivity.markBanchoOnline(player.getId());
             WebSpectate.onLogin(player);
         }
+    }
+
+    /** The game sends the name the way it was typed at the login, so capitals and spaces must not matter. */
+    private static String identKey(String apiIdent) {
+        return RegistrationService.safeNameOf(apiIdent);
     }
 
     /** Bots, tournament clients and IRC connections do not count as the account being in the game client. */
@@ -51,7 +59,7 @@ public class PlayerManager {
     }
 
     public Player getByApiIdent(String apiIdent) {
-        return apiIdentMap.get(apiIdent);
+        return apiIdentMap.get(identKey(apiIdent));
     }
 
     public Player getByFilter(Predicate<Player> filter) {
@@ -59,11 +67,18 @@ public class PlayerManager {
     }
 
     public Player getById(int id) {
-        return getByFilter(p -> p.getId() == id);
+        return mainSession(p -> p.getId() == id);
     }
 
     public Player getByUsername(String username) {
-        return getByFilter(p -> p.getUsername().equalsIgnoreCase(username));
+        String safeName = RegistrationService.safeNameOf(username);
+        return mainSession(p -> RegistrationService.safeNameOf(p.getUsername()).equals(safeName));
+    }
+
+    /** The game before the tournament clients of the same account. */
+    private Player mainSession(Predicate<Player> filter) {
+        return onlineSessions.values().stream().filter(filter)
+                .min(Comparator.comparing(Player::isTourneyClient)).orElse(null);
     }
 
     public Collection<Player> getAllSessions() {
@@ -88,26 +103,7 @@ public class PlayerManager {
         }
 
         // Clean up spectator links so disconnected players never leak in host.spectators.
-        Player host = player.getSpectating();
-        if (host != null) {
-            host.getSpectators().remove(player);
-            player.setSpectating(null);
-            host.sendPacket(new SpectatorLeftPacket(player.getId()));
-            String specChannelName = "#spec_" + host.getId();
-            Channel specChannel = server.channelManager.get(specChannelName);
-            if (specChannel != null) {
-                server.channelManager.forceLeaveChannel(specChannelName, player);
-                FellowSpectatorLeftPacket leftPacket = new FellowSpectatorLeftPacket(player.getId());
-                for (Player spectator : host.getSpectators()) {
-                    spectator.sendPacket(leftPacket);
-                }
-                if (host.getSpectators().isEmpty()) {
-                    server.channelManager.forceLeaveChannel(specChannelName, host);
-                    host.sendPacket(new ChannelRevokedPacket(specChannel.getAlias()));
-                    server.channelManager.removeChannel(specChannelName);
-                }
-            }
-        }
+        SpectatePackets.leaveHost(player);
         if (!player.getSpectators().isEmpty()) {
             String ownSpecChannel = "#spec_" + player.getId();
             for (Player spectator : player.getSpectators()) {
@@ -131,10 +127,13 @@ public class PlayerManager {
             onlinePlayers.remove(player);
         }
 
-        // Only drop the api-ident mapping if it still points at this session
-        // (tournament clients share one api ident across several sessions).
-        if (apiIdentMap.get(player.getApiIdent()) == player) {
-            apiIdentMap.remove(player.getApiIdent());
+        // Tournament clients share one api ident across several sessions, so another one takes it over.
+        String ident = identKey(player.getApiIdent());
+        if (apiIdentMap.remove(ident, player)) {
+            Player next = mainSession(p -> identKey(p.getApiIdent()).equals(ident));
+            if (next != null) {
+                apiIdentMap.putIfAbsent(ident, next);
+            }
         }
 
         // Announce the quit only when the account has no remaining sessions.

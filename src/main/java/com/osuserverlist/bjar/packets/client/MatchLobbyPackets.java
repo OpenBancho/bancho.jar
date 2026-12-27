@@ -1,7 +1,6 @@
 package com.osuserverlist.bjar.packets.client;
 
 import java.io.IOException;
-import java.util.Arrays;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -57,20 +56,20 @@ public class MatchLobbyPackets {
             return true;
         }
 
+        App.server.matchManager.leaveCurrent(player);
+        match.prepareNew(player.getId());
+
         Channel matchChannel = App.server.matchManager.open(match);
         App.server.channelManager.forceJoinChannel(matchChannel.getName(), player);
         player.setMatch(match);
-
-        int freeSlot = match.getFreeSlot();
-        match.getSlots()[freeSlot].setPlayerId(player.getId());
-        match.getSlots()[freeSlot].setStatus(SlotStatus.NOT_READY.byteValue);
-        match.getPlayers().add(player);
+        match.seat(player);
 
         logger.info("Player {} created a match {}", player, match);
         player.sendPacket(new MatchJoinSuccessPacket(match));
         player.sendPacket(new ChannelJoinSuccessPacket(matchChannel.getAlias()));
         player.sendPacket(new ChannelInfoPacket(matchChannel.getAlias(), matchChannel.getDescription(),
                 matchChannel.getPlayerCount()));
+        match.enqueUpdate();
         return true;
     }
 
@@ -83,6 +82,7 @@ public class MatchLobbyPackets {
         Match match = server.matchManager.getById((short) matchId);
         if (match == null) {
             logger.warn("Player {} attempted to join non-existent match {}", player.getUsername(), matchId);
+            player.sendPacket(new MatchJoinFailPacket());
             return true;
         }
         if (match.getRoomPassword().length() > 0) {
@@ -106,18 +106,7 @@ public class MatchLobbyPackets {
     @ClientPacket(ClientPackets.PART_MATCH)
     public boolean partMatch(BanchoPacket packet, BanchoPacketReader reader, Player player) throws IOException {
         Server server = App.server;
-        Match match = server.matchManager.getAll().stream()
-                .filter(m -> Arrays.stream(m.getSlots())
-                        .anyMatch(slot -> slot.getPlayerId() == player.getId()))
-                .findFirst()
-                .orElse(null);
-
-        if (match == null) {
-            player.setMatch(null);
-            return true;
-        }
-
-        server.matchManager.leaveMatch(match, player);
+        server.matchManager.leaveCurrent(player);
         return true;
     }
 
@@ -169,11 +158,14 @@ public class MatchLobbyPackets {
 
         playerMatch.changeTeamType(match.getTeamType());
         playerMatch.setMode(match.getMode());
-        playerMatch.setMods(match.getMods());
+        if (playerMatch.getSpecialMode() != match.getSpecialMode()) {
+            playerMatch.changeSpecialMode(match.getSpecialMode());
+        } else {
+            playerMatch.setMods(match.getMods());
+        }
         playerMatch.setMatchType(match.getMatchType());
         playerMatch.setRoomPassword(match.getRoomPassword());
         playerMatch.setRoomName(match.getRoomName());
-        playerMatch.setSpecialMode(match.getSpecialMode());
         playerMatch.setScoringType(match.getScoringType());
         playerMatch.enqueUpdate();
         return true;

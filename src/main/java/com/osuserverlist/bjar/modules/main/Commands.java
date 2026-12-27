@@ -20,6 +20,7 @@ import org.slf4j.LoggerFactory;
 import com.osuserverlist.bjar.App;
 import com.osuserverlist.bjar.Server;
 import com.osuserverlist.bjar.models.essentials.Player;
+import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
 import com.osuserverlist.bjar.models.osu.Privileges;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.SendMessagePacket;
 import com.osuserverlist.bjar.plugin.OnlinePlayer;
@@ -53,6 +54,7 @@ public class Commands {
                 player.sendPacket(new SendMessagePacket(server.botPlayer.getUsername(), message, target,
                         server.botPlayer.getId()));
             }
+            CrossServerBridge.publishChatMessage(target, server.botPlayer.getId(), server.botPlayer.getUsername(), message);
         }
 
         /**

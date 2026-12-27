@@ -386,8 +386,8 @@ public final class ScoreRemovals {
     }
 
     private static List<SqlRow> scoresOn(int userId, int mode, String md5, int status) {
-        return DB.sqlQuery(SCORE + "s.`userid` = :user AND s.`mode` = :mode AND s.`map_md5` = :md5 AND s.`status` = :status ORDER BY "
-                + (mode >= 4 ? "s.`pp` DESC, s.`score` DESC" : "s.`score` DESC") + ", s.`id`")
+        return DB.sqlQuery(SCORE + "s.`userid` = :user AND s.`mode` = :mode AND s.`map_md5` = :md5 AND s.`status` = :status"
+                + " ORDER BY s.`pp` DESC, s.`score` DESC, s.`id`")
                 .setParameter("user", userId).setParameter("mode", mode).setParameter("md5", md5).setParameter("status", status).findList();
     }
 

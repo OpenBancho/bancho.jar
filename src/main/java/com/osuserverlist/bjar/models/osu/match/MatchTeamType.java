@@ -18,6 +18,6 @@ public enum MatchTeamType {
                 return type;
             }
         }
-        return null;
+        return HEAT_TO_HEAD; // a broken value of a client must not break the room
     }
 }

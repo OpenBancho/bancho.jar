@@ -18,6 +18,7 @@ import com.osuserverlist.bjar.modules.calculations.Performance;
 import com.osuserverlist.bjar.modules.calculations.PpSettings;
 import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
 import com.osuserverlist.bjar.modules.irc.IrcGateway;
+import com.osuserverlist.bjar.modules.irc.IrcPlayer;
 import com.osuserverlist.bjar.modules.irc.IrcServer;
 import com.osuserverlist.bjar.modules.main.Application.BuildInfo;
 import com.osuserverlist.bjar.modules.main.Commands;
@@ -33,6 +34,7 @@ import com.osuserverlist.bjar.plugin.PluginHost;
 import com.osuserverlist.bjar.server.AchievementManager;
 import com.osuserverlist.bjar.server.ChannelManager;
 import com.osuserverlist.bjar.server.MatchManager;
+import com.osuserverlist.bjar.server.LazerPlayers;
 import com.osuserverlist.bjar.server.PlayerManager;
 import com.osuserverlist.bjar.server.scheduler.BotPresenceTask;
 import com.osuserverlist.bjar.server.scheduler.PlayerCleanupTask;
@@ -54,6 +56,7 @@ public class Server {
     /** Replaced as a whole when somebody saves in the staff panel. */
     public volatile ServerConfiguration config = ServerConfiguration.load();
     public PlayerManager playerManager = new PlayerManager();
+    public LazerPlayers lazerPlayers = new LazerPlayers(playerManager);
     public ChannelManager channelManager = new ChannelManager();
     public MatchManager matchManager = new MatchManager();
     public AchievementManager achievementManager = new AchievementManager();
@@ -112,6 +115,7 @@ public class Server {
 
         updateIrc();
         CrossServerBridge.start(this);
+        executor.scheduleWithFixedDelay(lazerPlayers, 1, LazerPlayers.INTERVAL_SECONDS, TimeUnit.SECONDS);
     }
 
     /** Starts or stops the IRC gateway when that is not what it is doing already. */
@@ -143,6 +147,7 @@ public class Server {
         playerManager.getAllSessions().forEach(player -> {
             player.sendPacket(new RestartPacket(10000));
         });
+        waitForPlayers();
 
         CrossServerBridge.stop();
 
@@ -150,14 +155,33 @@ public class Server {
             ircServer.stop(); // Disconnect IRC clients and close the listener
         }
 
-        executor.shutdown(); // Gracefully shutdown the executor service
         if (app != null) {
             app.stop(); // Gracefully stop the Javalin server
+        }
+        executor.shutdown(); // Gracefully shutdown the executor service
+        try {
+            // Statistics and replays of the last scores are still being written, and the database is closed after this.
+            executor.awaitTermination(4, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
         plugins.stop();
 
         logger.info("Server stopped in <{} ms>", System.currentTimeMillis() - startTime);
 
+    }
+
+    /** The games fetch their messages themselves, so the last one needs a moment to arrive. Who misses it is told after the restart. */
+    private void waitForPlayers() {
+        long end = System.currentTimeMillis() + 2000;
+        try {
+            while (System.currentTimeMillis() < end && playerManager.getAllSessions().stream()
+                    .anyMatch(player -> !(player instanceof IrcPlayer) && !player.getPacketStack().isEmpty())) {
+                Thread.sleep(50);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private Javalin configureJavalin() {

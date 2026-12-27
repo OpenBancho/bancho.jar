@@ -20,9 +20,10 @@ public final class ScoreRepository {
     }
 
     private static String leaderboardOrder(int mode) {
-        return isPpRankedMode(mode) ? "pp desc, score desc" : "score desc";
+        return isPpRankedMode(mode) ? "pp desc, score desc, id" : "score desc, id";
     }
 
+    /** The play that counts for the player: the one with the most pp in every mode, whatever the leaderboard is sorted by. */
     public static ScoreEntity getBestScore(UserEntity user, String beatmapMd5, int mode) {
         return DB.find(ScoreEntity.class)
                 .where()
@@ -30,7 +31,7 @@ public final class ScoreRepository {
                 .eq("mapMd5", beatmapMd5)
                 .eq("mode", mode)
                 .eq("status", 2)
-                .orderBy(leaderboardOrder(mode))
+                .orderBy("pp desc, score desc")
                 .setMaxRows(1)
                 .findOne();
     }
@@ -42,7 +43,7 @@ public final class ScoreRepository {
                 .eq("mapMd5", beatmapMd5)
                 .eq("mode", mode)
                 .eq("status", 2)
-                .orderBy(leaderboardOrder(mode))
+                .orderBy("pp desc, score desc")
                 .setMaxRows(1)
                 .findOne();
     }
@@ -194,7 +195,7 @@ public final class ScoreRepository {
                 .eq("status", 2)
                 // A restricted account is on no leaderboard the game asks for.
                 .raw("user.privileges & 3 = 3")
-                .orderBy(leaderboardOrder(mode) + ", user.name")
+                .orderBy(leaderboardOrder(mode))
                 .setMaxRows(100)
                 .findList();
     }
@@ -203,8 +204,8 @@ public final class ScoreRepository {
             int mode,
             int mods) {
 
-        String orderSql = isPpRankedMode(mode) ? "s.pp DESC, s.score DESC" : "s.score DESC";
-        String outerOrderSql = isPpRankedMode(mode) ? "pp DESC, score DESC" : "score DESC";
+        String orderSql = isPpRankedMode(mode) ? "s.pp DESC, s.score DESC, s.id" : "s.score DESC, s.id";
+        String outerOrderSql = isPpRankedMode(mode) ? "pp DESC, score DESC, id" : "score DESC, id";
         String sql = """
                 SELECT s.*
                 FROM (
@@ -247,7 +248,7 @@ public final class ScoreRepository {
                 // A restricted account is on no leaderboard the game asks for.
                 .raw("user.privileges & 3 = 3")
                 .eq("user.country", country)
-                .orderBy(leaderboardOrder(mode) + ", user.name")
+                .orderBy(leaderboardOrder(mode))
                 .setMaxRows(100)
                 .findList();
     }
@@ -256,8 +257,8 @@ public final class ScoreRepository {
             int mode,
             int userId) {
 
-        String orderSql = isPpRankedMode(mode) ? "s.pp DESC, s.score DESC" : "s.score DESC";
-        String outerOrderSql = isPpRankedMode(mode) ? "pp DESC, score DESC" : "score DESC";
+        String orderSql = isPpRankedMode(mode) ? "s.pp DESC, s.score DESC, s.id" : "s.score DESC, s.id";
+        String outerOrderSql = isPpRankedMode(mode) ? "pp DESC, score DESC, id" : "score DESC, id";
         String sql = """
                 SELECT s.*
                 FROM (
@@ -433,13 +434,13 @@ public final class ScoreRepository {
 
     /**
      * Tells whether the given player already submitted a score carrying this
-     * checksum since the given moment.
+     * checksum.
      *
-     * <p>The checksum is produced by the client and covers the play itself,
-     * so an identical value arriving twice within a few seconds means the
-     * very same submission was replayed, not a second play.</p>
+     * <p>The checksum is produced by the client and covers the play itself
+     * together with its time, so an identical value means the very same
+     * submission was sent again, not a second play.</p>
      */
-    public static boolean existsRecentByChecksum(int userId, String onlineChecksum, LocalDateTime since) {
+    public static boolean existsByChecksum(int userId, String onlineChecksum) {
         if (onlineChecksum == null || onlineChecksum.isBlank()) {
             return false;
         }
@@ -449,7 +450,6 @@ public final class ScoreRepository {
                 .where()
                 .eq("user.id", userId)
                 .eq("onlineChecksum", onlineChecksum)
-                .gt("playTime", since)
                 .exists();
     }
 

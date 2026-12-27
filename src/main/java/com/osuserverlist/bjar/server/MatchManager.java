@@ -25,6 +25,7 @@ import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.models.osu.match.SlotStatus;
 import com.osuserverlist.bjar.modules.multiplayer.MatchHistory;
 import com.osuserverlist.bjar.modules.multiplayer.Scrim;
+import com.osuserverlist.bjar.modules.packets.ServerPacketEngine.ServerPacket;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelInfoPacket;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelJoinSuccessPacket;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelRevokedPacket;
@@ -100,11 +101,11 @@ public class MatchManager {
 
     public void remove(Match match) {
         matchIdMap.remove(match.getMatchId());
-        matchHostMap.remove(Integer.valueOf(match.getHostId()));
+        matchHostMap.remove(Integer.valueOf(match.getHostId()), match);
     }
 
     public void updateHost(Match match, int newHostId) {
-        matchHostMap.remove(Integer.valueOf(match.getHostId()));
+        matchHostMap.remove(Integer.valueOf(match.getHostId()), match);
         match.setHostId(newHostId);
         matchHostMap.put(Integer.valueOf(newHostId), match);
     }
@@ -117,10 +118,20 @@ public class MatchManager {
             return;
         }
 
-        synchronized (match) {
-            Integer freeSlot = match.getFreeSlot();
+        if (player.getMatch() == match) {
+            // Asked twice. There is only one seat for everybody.
+            player.sendPacket(new MatchJoinSuccessPacket(match));
+            return;
+        }
+        leaveCurrent(player);
 
-            if (freeSlot == null) {
+        synchronized (match) {
+            if (getById(match.getMatchId()) != match) {
+                player.sendPacket(new MatchJoinFailPacket());
+                return;
+            }
+
+            if (match.getFreeSlot() == null) {
                 logger.warn("Player {} attempted to join full match {}", player.getUsername(), match.toString());
                 player.sendPacket(new MatchJoinFailPacket());
                 return;
@@ -133,13 +144,10 @@ public class MatchManager {
                 return;
             }
 
-            match.getSlots()[freeSlot].setPlayerId(player.getId());
-            match.getSlots()[freeSlot].setStatus((byte) SlotStatus.NOT_READY.value);
-
+            match.seat(player);
             server.channelManager.joinChannel(matchChannel.getName(), player);
 
             player.setMatch(match);
-            match.getPlayers().add(player);
 
             logger.info("Player {} joined match {}", player.toString(), match.toString());
 
@@ -148,6 +156,13 @@ public class MatchManager {
                     matchChannel.getPlayerCount()));
             player.sendPacket(new MatchJoinSuccessPacket(match));
             match.enqueUpdate();
+        }
+    }
+
+    /** Nobody sits in two rooms. */
+    public void leaveCurrent(Player player) {
+        if (player.getMatch() != null) {
+            leaveMatch(player.getMatch(), player);
         }
     }
 
@@ -234,17 +249,33 @@ public class MatchManager {
 
     public void startGame(Match match) {
         synchronized (match) {
+            boolean somebodyPlays = Arrays.stream(match.getSlots())
+                    .anyMatch(slot -> slot.getPlayerId() != 0 && slot.getStatus() != SlotStatus.NO_MAP_LOADED.byteValue);
+            if (match.isInProgress() || !somebodyPlays) {
+                return;
+            }
             for (MatchSlot slot : match.getSlots()) {
                 slot.prepareGame();
-                if (slot.getPlayerId() == 0 || slot.getStatus() == SlotStatus.NO_MAP_LOADED.value) {
+                if (slot.getPlayerId() == 0 || slot.getStatus() == SlotStatus.NO_MAP_LOADED.byteValue) {
                     continue;
                 }
                 slot.setStatus(SlotStatus.PLAYING.byteValue);
             }
             match.setInProgress(true);
             match.setGameStartedAt((int) (System.currentTimeMillis() / 1000));
-            match.getPlayers().forEach(p -> p.sendPacket(new MatchStartClientPacket(match)));
+            // Who does not have the map stays in the room.
+            sendToPlaying(match, new MatchStartClientPacket(match));
             match.enqueUpdate();
+        }
+    }
+
+    /** To the players of the running game, but not to those who only sit in the room. */
+    public static void sendToPlaying(Match match, ServerPacket packet) {
+        for (Player player : match.getPlayers()) {
+            MatchSlot slot = match.getSlot(player);
+            if (slot != null && slot.getStatus() == SlotStatus.PLAYING.byteValue) {
+                player.sendPacket(packet);
+            }
         }
     }
 
@@ -257,13 +288,12 @@ public class MatchManager {
             match.setInProgress(false);
             MatchHistory.saveGame(match);
             List<String> news = countPoint(match);
-            match.getPlayers().forEach(p -> {
-                p.sendPacket(new MatchCompletePacket());
-                MatchSlot slot = match.getSlot(p);
-                if (slot != null) {
+            sendToPlaying(match, new MatchCompletePacket());
+            for (MatchSlot slot : match.getSlots()) {
+                if (slot.getStatus() == SlotStatus.PLAYING.byteValue) {
                     slot.setStatus(SlotStatus.NOT_READY.byteValue);
                 }
-            });
+            }
             match.enqueUpdate();
             news.forEach(line -> announce(match, line));
         }

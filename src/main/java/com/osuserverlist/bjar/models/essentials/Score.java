@@ -120,4 +120,11 @@ public class Score {
                 + s.getNgeki() + "|" + (s.isPerfect() ? 1 : 0) + "|" + s.getMods() + "|" + s.getPlayerId() + "|"
                 + s.getRank() + "|" + (s.getPlaytime() / 1000) + "|" + submitted;
     }
+
+    /** Whether this play is the one that counts for the player. More pp wins, and only without a difference the score decides. */
+    public boolean beats(Score other) {
+        // The database keeps pp as a float.
+        int byPp = Float.compare((float) getPp(), (float) other.getPp());
+        return byPp > 0 || (byPp == 0 && getScore() > other.getScore());
+    }
 }

@@ -57,7 +57,12 @@ public class ChoHandler implements Handler {
         Player player = App.server.playerManager.get(osuToken);
 
         if (player == null) {
-            packetWriter.startPacket(ServerPackets.SWITCH_SERVER);
+            // The server was restarted, or the session timed out: this makes the game log in again.
+            packetWriter.startPacket(ServerPackets.NOTIFICATION);
+            packetWriter.writeString("The server was restarted. Logging you in again...");
+            packetWriter.endPacket();
+            packetWriter.startPacket(ServerPackets.RESTART);
+            packetWriter.writeInt(0);
             packetWriter.endPacket();
             ctx.status(HttpStatus.OK).result(packetWriter.getPackets());
             return;
@@ -79,9 +84,9 @@ public class ChoHandler implements Handler {
                         if (!reader.nextPacket()) {
                             logger.warn("Failed to process packet for player ID={}", player.getId());
                         }
-                    } catch (IOException e) {
-                        logger.error("Error reading packet: {}", e.getMessage());
-                        // Continue processing other packets even if one fails
+                    } catch (IOException | RuntimeException e) {
+                        // The body of the packet was read as a whole, so the ones behind it are fine.
+                        logger.error("Error processing packet {} of {}", reader.getCurrentPacketId(), player, e);
                     }
                 }
             } catch (Exception e) {
@@ -106,7 +111,12 @@ public class ChoHandler implements Handler {
 
         ServerPacket packet;
         while ((packet = packetStack.poll()) != null) {
-            ServerPacketEngine.write(packet, writer, player);
+            try {
+                ServerPacketEngine.write(packet, writer, player);
+            } catch (RuntimeException e) {
+                // A packet only counts once it is complete, so the others still get through.
+                logger.error("Could not write {} for {}", packet.getClass().getSimpleName(), player, e);
+            }
         }
     }
 }

@@ -58,34 +58,14 @@ public class SpectatePackets {
         Server server = App.server;
 
         Player newHost = server.playerManager.getById(targetUserId);
-        if (newHost == null) {
+        if (newHost == null || newHost == player) {
             return true;
         }
 
-        // If already spectating someone else, stop spectating them first.
-        Player currentHost = player.getSpectating();
-        if (currentHost != null) {
-            if (currentHost == newHost) {
-                return true;
-            }
-
-            currentHost.getSpectators().remove(player);
-
-            String oldChannelName = "#spec_" + currentHost.getId();
-            Channel oldChannel = server.channelManager.get(oldChannelName);
-
-            if (oldChannel != null) {
-                server.channelManager.forceLeaveChannel(oldChannelName, player);
-                player.sendPacket(new ChannelRevokedPacket(oldChannel.getAlias()));
-
-                if (currentHost.getSpectators().isEmpty()) {
-                    server.channelManager.forceLeaveChannel(oldChannelName, currentHost);
-                    server.channelManager.removeChannel(oldChannelName);
-                }
-            }
-
-            player.setSpectating(null);
+        if (player.getSpectating() == newHost) {
+            return true;
         }
+        leaveHost(player);
 
         String channelName = "#spec_" + newHost.getId();
         Channel channel = server.channelManager.get(channelName);
@@ -148,11 +128,17 @@ public class SpectatePackets {
 
     @ClientPacket(ClientPackets.STOP_SPECTATING)
     public boolean stopSpectating(BanchoPacket packet, BanchoPacketReader reader, Player player) throws IOException {
+        leaveHost(player);
+        return true;
+    }
+
+    /** Stops watching, and tells the host and everybody else who watches. */
+    public static void leaveHost(Player player) {
         Player host = player.getSpectating();
         Server server = App.server;
 
         if (host == null) {
-            return true;
+            return;
         }
 
         host.getSpectators().remove(player);
@@ -189,8 +175,6 @@ public class SpectatePackets {
             }
 
         }
-
-        return true;
     }
 
 }

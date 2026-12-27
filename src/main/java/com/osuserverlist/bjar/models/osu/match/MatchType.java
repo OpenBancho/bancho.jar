@@ -16,6 +16,6 @@ public enum MatchType {
                 return type;
             }
         }
-        return null;
+        return STANDARD; // a broken value of a client must not break the room
     }
 }

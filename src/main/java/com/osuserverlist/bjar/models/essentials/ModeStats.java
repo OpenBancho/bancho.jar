@@ -106,7 +106,8 @@ public class ModeStats {
      */
     public void applyPersonalBest(Score newScore, long prevBestScore, String prevBestGrade,
             double weightedPp, double weightedAccuracy) {
-        rankedScore += Math.max(0L, newScore.getScore() - prevBestScore);
+        // Less than before is possible: the best play is the one with the most pp.
+        rankedScore += newScore.getScore() - prevBestScore;
         this.pp = (int) Math.round(weightedPp);
         this.accuracy = (float) weightedAccuracy;
 

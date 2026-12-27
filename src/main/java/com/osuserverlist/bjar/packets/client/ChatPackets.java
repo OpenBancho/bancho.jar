@@ -141,10 +141,11 @@ public class ChatPackets {
             user.sendPacket(new SendMessagePacket(player.getUsername(), message, target, player.getId()));
         });
 
+        // Before the bot answers, or lazer would get the answer first.
+        CrossServerBridge.publishChatMessage(channel.getName(), player.getId(), player.getUsername(), message);
+
         Commands.processNp(player, message);
         Commands.processCommand(player, message, target, channel.getPlayers());
-
-        CrossServerBridge.publishChatMessage(channel.getName(), player.getId(), player.getUsername(), message);
 
         logger.info("Message from {}: <{}> to <{}>", player.toString(), message, channel.getName());
         return true;
@@ -162,7 +163,10 @@ public class ChatPackets {
 
         logger.info("Private Message from <{}>: <{}> to <{}>", player.getUsername(), message, target);
 
-        Player targetPlayer = App.server.playerManager.getByFilter(p -> p.getUsername().equalsIgnoreCase(target));
+        Player targetPlayer = App.server.playerManager.getByUsername(target);
+        if (targetPlayer == null) {
+            targetPlayer = App.server.lazerPlayers.getByUsername(target);
+        }
 
         if (targetPlayer == null) {
             UserEntity offlineUser = UserRepository.findByName(target);

@@ -26,8 +26,14 @@ public class UserUtilPackets {
         return true;
     }
 
+    /** The game sometimes logs out by itself right after the login, and stays online all the same. */
+    private static final long LOGOUT_IGNORED_MS = 1000;
+
     @ClientPacket(ClientPackets.LOGOUT)
     public boolean logout(BanchoPacket packet, BanchoPacketReader reader, Player player) {
+        if (System.currentTimeMillis() - player.getLoginTime() < LOGOUT_IGNORED_MS) {
+            return true;
+        }
         logger.info("Player {} has logged out.", player.toString());
 
         App.server.playerManager.disconnect(player);

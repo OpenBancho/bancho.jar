@@ -16,6 +16,6 @@ public enum MatchSpecialMode {
                 return mode;
             }
         }
-        return null;
+        return NONE; // a broken value of a client must not break the room
     }
 }

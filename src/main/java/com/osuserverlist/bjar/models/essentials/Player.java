@@ -15,7 +15,8 @@ import lombok.Setter;
 
 @Getter
 @Setter
-@EqualsAndHashCode(of = "id")
+/** One connection of an account. Tournament clients and IRC open several at once, and each of them is a player of its own. */
+@EqualsAndHashCode(of = { "id", "osuToken" })
 public class Player {
 
     public Player(int id, boolean isBot, String osuToken) {
@@ -44,6 +45,7 @@ public class Player {
     private UserEntity entity = null;
     private OsuVersion osuVersion = null;
 
+    private final long loginTime = System.currentTimeMillis();
     private long lastPing = System.currentTimeMillis();
     private Player spectating = null;
     private Match match = null;

@@ -18,6 +18,7 @@ import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.models.osu.LoginResponse;
 import com.osuserverlist.bjar.models.osu.Privileges;
 import com.osuserverlist.bjar.modules.account.ClientExclusivity;
+import com.osuserverlist.bjar.modules.account.RegistrationService;
 import com.osuserverlist.bjar.modules.account.TotpService;
 import com.osuserverlist.bjar.modules.account.TwoFactorService;
 import com.osuserverlist.bjar.modules.main.Application.BuildInfo;
@@ -75,7 +76,11 @@ public class LoginHandler {
 
     private static final int LOGIN_FAILED = -1;
 
-    /** Failed logins per 15 minutes: 30 per address (players share addresses behind a NAT), 10 per account. */
+    /**
+     * Failed logins per 15 minutes: 30 per address (players share addresses behind a NAT), 10 per account. The one of the
+     * account does not hold for addresses the player has been online from before, which only have their own 10. Otherwise
+     * anybody could lock a player out with wrong passwords.
+     */
     private static final com.osuserverlist.bjar.modules.util.RateLimiter IP_LIMIT =
             new com.osuserverlist.bjar.modules.util.RateLimiter(30, 15 * 60_000L);
     private static final com.osuserverlist.bjar.modules.util.RateLimiter USER_LIMIT =
@@ -99,27 +104,29 @@ public class LoginHandler {
         }
 
         String loginIp = com.osuserverlist.bjar.modules.util.ClientIp.of(ctx);
-        String loginUserKey = "user:" + loginResponse.getUsername().trim().toLowerCase();
+        String safeName = RegistrationService.safeNameOf(loginResponse.getUsername().trim());
+        String accountKey = "user:" + safeName;
+        String accountHereKey = accountKey + "|" + loginIp;
 
-        if (IP_LIMIT.isBlocked("ip:" + loginIp) || USER_LIMIT.isBlocked(loginUserKey)) {
+        if (IP_LIMIT.isBlocked("ip:" + loginIp) || USER_LIMIT.isBlocked(accountHereKey)
+                || (USER_LIMIT.isBlocked(accountKey) && !IngameLoginRepository.isKnownAddress(safeName, loginResponse.getIp()))) {
             logger.warn("Login rate limit hit: user <{}> ip <{}>", loginResponse.getUsername(), loginIp);
             sendLoginRefusal(ctx, "Too many failed login attempts. Try again in 15 minutes.");
             return;
         }
-
-        // TODO: fix issue where client is sending login request twice even after login
-        // to c4 or any other subdom
 
         Server server = App.server;
 
         UserEntity userEntity = authenticate(loginResponse);
         if (userEntity == null) {
             IP_LIMIT.record("ip:" + loginIp);
-            USER_LIMIT.record(loginUserKey);
+            USER_LIMIT.record(accountKey);
+            USER_LIMIT.record(accountHereKey);
             sendLoginFailure(ctx, LOGIN_FAILED);
             return;
         }
-        USER_LIMIT.reset(loginUserKey);
+        USER_LIMIT.reset(accountKey);
+        USER_LIMIT.reset(accountHereKey);
 
         if (EmailVerification.blocks(userEntity)) {
             EmailVerification.sendLink(userEntity);

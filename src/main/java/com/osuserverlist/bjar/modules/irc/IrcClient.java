@@ -738,10 +738,10 @@ public class IrcClient implements Runnable {
             user.sendPacket(new SendMessagePacket(player.getUsername(), message, outTarget, player.getId()));
         });
 
+        CrossServerBridge.publishChatMessage(outTarget, player.getId(), player.getUsername(), message);
+
         Commands.processNp(player, message);
         Commands.processCommand(player, message, outTarget, channel.getPlayers());
-
-        CrossServerBridge.publishChatMessage(outTarget, player.getId(), player.getUsername(), message);
 
         logger.info("IRC message from {}: <{}> to <{}>", player, message, channel.getName());
     }
@@ -752,6 +752,9 @@ public class IrcClient implements Runnable {
         Player targetPlayer = App.server.playerManager.getByFilter(p ->
                 p.getUsername().equalsIgnoreCase(targetName)
                         || IrcServer.ircNick(p.getUsername()).equalsIgnoreCase(target));
+        if (targetPlayer == null) {
+            targetPlayer = App.server.lazerPlayers.getByUsername(targetName);
+        }
 
         if (targetPlayer == null) {
             UserEntity offlineUser = UserRepository.findByName(targetName);
