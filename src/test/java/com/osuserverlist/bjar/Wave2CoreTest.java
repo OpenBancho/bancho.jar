@@ -36,7 +36,7 @@ class Wave2CoreTest {
         try {
             System.setProperty("SMTP_HOST", "");
             assertFalse(SmtpMailer.isConfigured());
-            assertFalse(SmtpMailer.send("a@b.com", "Test", "Body"));
+            assertEquals(SmtpMailer.Result.UNAVAILABLE, SmtpMailer.send("a@b.com", "Test", "Body"));
         } finally {
             if (prev == null) {
                 System.clearProperty("SMTP_HOST");

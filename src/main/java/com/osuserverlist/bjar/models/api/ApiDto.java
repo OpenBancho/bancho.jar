@@ -1082,6 +1082,36 @@ public final class ApiDto {
         private ServerConfiguration settings;
     }
 
+    /** The mail server. The password itself is never sent. */
+    @Data
+    public static class AdminMailResponse {
+        private String status;
+        private boolean enabled;
+        private String host;
+        private int port;
+        private String user;
+        private boolean has_password;
+        private String from;
+        /** ssl, starttls, none or empty for the usual one of the port. */
+        private String security;
+        /** The address of the caller, as a suggestion for the test. */
+        private String test_address;
+    }
+
+    /** Missing fields stay as they are. */
+    @Data
+    public static class AdminMailRequest {
+        private boolean enabled;
+        private String host;
+        private int port;
+        private String user;
+        private String password;
+        private String from;
+        private String security;
+        /** Only for the test: who gets the mail. */
+        private String to;
+    }
+
     @Data
     public static class AdminClanRequest {
         /** update, transfer or disband. */

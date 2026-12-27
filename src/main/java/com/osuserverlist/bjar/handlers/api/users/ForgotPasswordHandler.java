@@ -85,9 +85,12 @@ public final class ForgotPasswordHandler implements Handler {
                         + "Use this link within 1 hour to choose a new password:\n"
                         + link + "\n\n"
                         + "If you did not request this, you can ignore this email.";
-                if (!SmtpMailer.send(user.getEmail(), "Password Reset", text)) {
-                    logger.warn("Could not send password reset email for user <{}>", user.getId());
-                }
+                // A mail server can take seconds to answer. Waiting for it would also tell which addresses have an account.
+                Thread.startVirtualThread(() -> {
+                    if (SmtpMailer.send(user.getEmail(), "Password Reset", text) != SmtpMailer.Result.SENT) {
+                        logger.warn("Could not send password reset email for user <{}>", user.getId());
+                    }
+                });
             }
         }
 

@@ -22,7 +22,8 @@ java --enable-native-access=ALL-UNNAMED -Xms256m -Xmx1024m -cp "build\libs\serve
 - `modules/` — domain services: `irc/` (`IrcClient`, `IrcQueryCommands`, `IrcSpecialChannelBridge`, `IrcServer`), `osu/`, `packets/`, `render/`, `recalc/`, `account/`, `admin/`, `api/`, `assets/`, `calculations/`, `datastore/`, `main/`, `spectate/`, `util/`, `clan/`.
   - `clan/ClanService` — every rule about clans; membership changes run in one transaction with locked rows. Deleting an account goes through it too, so no clan is left without an owner.
   - `account/AccountDeletion` — deletes an account with everything both servers keep about it: tables, pictures, replays. A new table with a player in it belongs in its list.
-  - `account/EmailVerification` — new accounts confirm their address before the first login. Only with SMTP set up; `users.email_verified` is 1 for all older accounts.
+  - `account/EmailVerification` — new accounts confirm their address before the first login. Only while emails are on; `users.email_verified` is 1 for all older accounts, and for everybody once emails are switched off or the mail server cannot be used.
+  - `account/MailSettings` — the mail server: `SMTP_*` in .env, or what a developer saved in the staff panel (`server_settings`, name `mail`). Everything has to work without one. The password never leaves the server through the API.
   - `chat/ChatSpam` — silences whoever floods the chat, in the game and over IRC. Staff are exempt.
   - `multiplayer/MatchHistory` — writes the tables `mp_matches`, `mp_games` and `mp_scores`.
   - `osu/LazerPackage` + `handlers/api/lazer/` — map uploads from osu!lazer. lazer.jar checks the login and passes a one-time ticket over Redis (`bjar:lazer-submission:<ticket>`, header `X-Lazer-Ticket`).

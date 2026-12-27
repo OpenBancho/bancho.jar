@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory;
 import com.osuserverlist.bjar.models.ConfigModels.ServerConfiguration;
 import com.osuserverlist.bjar.models.engine.ProductionLevel;
 import com.osuserverlist.bjar.models.essentials.Player;
+import com.osuserverlist.bjar.modules.account.MailSettings;
 import com.osuserverlist.bjar.modules.admin.ServerSettings;
 import com.osuserverlist.bjar.modules.calculations.Performance;
 import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
@@ -63,6 +64,7 @@ public class Server {
     public void start(Consumer<ServerConfig> configurer) {
         configurer.accept(enviromentConfig);
         ServerSettings.start(this);
+        MailSettings.start();
 
         ClientPacketRegistry.registerDefaultHandlers();
         ServerPacketEngine.registerHandlers();

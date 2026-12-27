@@ -13,11 +13,12 @@ import com.osuserverlist.bjar.modules.datastore.Redis;
 import com.osuserverlist.bjar.modules.util.RateLimiter;
 import com.osuserverlist.bjar.repos.UserRepository;
 
+import io.ebean.DB;
 import redis.clients.jedis.params.SetParams;
 
 /**
- * New accounts confirm their address before the game lets them in. Only where mail is set up (SMTP_HOST); otherwise the first login
- * in the game verifies an account by itself. Accounts from before keep working.
+ * New accounts confirm their address before the game lets them in. Only where a mail server is set up ({@link MailSettings}) and works;
+ * otherwise the first login in the game verifies an account by itself. Accounts from before keep working.
  */
 public final class EmailVerification {
 
@@ -77,8 +78,10 @@ public final class EmailVerification {
                     + "https://" + App.server.enviromentConfig.getDomain() + "/verify-email?token=" + token + "\n\n"
                     + "After that you can log in to the game.\n"
                     + "If you did not create an account, you can ignore this email.";
-            if (!SmtpMailer.send(user.getEmail(), "Confirm your email address", text)) {
-                logger.warn("The verification mail for user <{}> could not be sent", user.getId());
+            if (SmtpMailer.send(user.getEmail(), "Confirm your email address", text) == SmtpMailer.Result.UNAVAILABLE) {
+                // A broken mail server must not keep new players out.
+                DB.sqlUpdate("UPDATE `users` SET `email_verified` = 1 WHERE `id` = :id").setParameter("id", user.getId()).execute();
+                logger.warn("User <{}> may play without a confirmed address, because no mail could be sent", user.getId());
             }
         });
     }

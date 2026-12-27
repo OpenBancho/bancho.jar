@@ -1,16 +1,27 @@
 package com.osuserverlist.bjar.modules.account;
 
 import java.io.BufferedReader;
-import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
+import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.Base64;
 import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
+import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
@@ -18,24 +29,39 @@ import javax.net.ssl.SSLSocketFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * Minimal zero-dependency SMTP client over JDK sockets.
- *
- * <p>Reads {@code SMTP_HOST}, {@code SMTP_PORT} (default {@code 587}), {@code SMTP_USER},
- * {@code SMTP_PASS}, {@code SMTP_FROM}, and {@code SMTP_TLS} ({@code starttls|ssl|none}).
- * Cleanly disabled when {@code SMTP_HOST} is blank.</p>
- */
+import com.osuserverlist.bjar.App;
+
+/** Minimal zero-dependency SMTP client over JDK sockets. Uses {@link MailSettings} and does nothing while emails are off. */
 public final class SmtpMailer {
 
     private static final Logger logger = LoggerFactory.getLogger(SmtpMailer.class);
     private static final int TIMEOUT_MS = 10_000;
+    /** The website waits ten seconds for an answer. */
+    private static final int TEST_SECONDS = 8;
+
+    public enum Result {
+        SENT,
+        /** The mail server works, but does not take this recipient. */
+        RECIPIENT_REFUSED,
+        /** Emails are off, or the mail server cannot be used at the moment. */
+        UNAVAILABLE
+    }
+
+    /** What the mail server answered instead of doing what it was asked. */
+    static final class Refused extends IOException {
+        private final String step;
+
+        Refused(String step, String answer) {
+            super(answer);
+            this.step = step;
+        }
+    }
 
     private SmtpMailer() {
     }
 
     public static boolean isConfigured() {
-        String host = env("SMTP_HOST");
-        return host != null && !host.isBlank();
+        return MailSettings.current().enabled();
     }
 
     public static String sanitizeHeader(String value) {
@@ -45,100 +71,121 @@ public final class SmtpMailer {
         return value.replaceAll("[\\r\\n]+", " ").trim();
     }
 
-    /** Sends a plain-text email. Returns {@code false} when disabled or delivery fails. */
-    public static boolean send(String to, String subject, String body) {
-        String host = env("SMTP_HOST");
-        if (host == null || host.isBlank()) {
-            return false;
+    /** Sends a plain-text email. */
+    public static Result send(String to, String subject, String body) {
+        MailSettings settings = MailSettings.current();
+        if (!settings.enabled()) {
+            return Result.UNAVAILABLE;
         }
-        int port = parsePort(env("SMTP_PORT"));
-        String user = env("SMTP_USER");
-        String pass = env("SMTP_PASS");
-        String from = env("SMTP_FROM");
-        if (from == null || from.isBlank()) {
-            from = user != null && !user.isBlank() ? user : "noreply@localhost";
-        }
-        String tlsMode = env("SMTP_TLS");
-        if (tlsMode == null || tlsMode.isBlank()) {
-            tlsMode = port == 465 ? "ssl" : "starttls";
-        } else {
-            tlsMode = tlsMode.trim().toLowerCase(Locale.ROOT);
-        }
-
-        String safeTo = sanitizeHeader(to);
-        String safeFrom = sanitizeHeader(from);
-        String safeSubject = sanitizeHeader(subject);
-        if (safeTo.isEmpty()) {
-            return false;
-        }
-
         try {
-            if ("ssl".equals(tlsMode)) {
-                SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
-                try (SSLSocket socket = (SSLSocket) factory.createSocket(host, port)) {
-                    socket.setSoTimeout(TIMEOUT_MS);
-                    checkHostName(socket);
-                    socket.startHandshake();
-                    performSmtp(socket, host, user, pass, safeFrom, safeTo, safeSubject, body, false);
-                }
-            } else {
-                try (Socket plain = new Socket()) {
-                    plain.connect(new InetSocketAddress(host, port), TIMEOUT_MS);
-                    plain.setSoTimeout(TIMEOUT_MS);
-                    performSmtp(plain, host, user, pass, safeFrom, safeTo, safeSubject, body,
-                            "starttls".equals(tlsMode));
-                }
-            }
-            return true;
+            deliver(settings, to, subject, body);
+            return Result.SENT;
         } catch (IOException e) {
-            logger.error("SMTP send to <{}> failed: {}", safeTo, e.getMessage());
-            return false;
+            logger.error("An email could not be sent. {}", explain(e, settings));
+            return e instanceof Refused refused && refused.step.equals("RCPT") ? Result.RECIPIENT_REFUSED : Result.UNAVAILABLE;
         }
     }
 
-    /** Without this Java accepts the certificate of any host, and with it the password of the mail account goes to that host. */
-    private static void checkHostName(SSLSocket socket) {
-        SSLParameters parameters = socket.getSSLParameters();
-        parameters.setEndpointIdentificationAlgorithm("HTTPS");
-        socket.setSSLParameters(parameters);
+    /** Sends a mail with settings that need not be saved. @return what went wrong, or null when the mail server took the mail */
+    public static String test(MailSettings settings, String to) {
+        FutureTask<Void> delivery = new FutureTask<>(() -> {
+            deliver(settings, to, "Test email", "This is a test email from " + MailSettings.domain() + ".\n\n"
+                    + "Your server can send emails, for example for new passwords.");
+            return null;
+        });
+        Thread.startVirtualThread(delivery);
+        try {
+            delivery.get(TEST_SECONDS, TimeUnit.SECONDS);
+            return null;
+        } catch (TimeoutException e) {
+            return explain(new SocketTimeoutException(), settings);
+        } catch (ExecutionException e) {
+            return e.getCause() instanceof IOException cause ? explain(cause, settings) : "The email could not be sent.";
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "The email could not be sent.";
+        }
     }
 
-    private static void performSmtp(Socket socket, String host, String user, String pass,
-            String from, String to, String subject, String body, boolean startTls) throws IOException {
-        BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
-        BufferedWriter out = new BufferedWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8));
+    /** In words for whoever set the mail server up. */
+    static String explain(IOException e, MailSettings settings) {
+        String server = settings.host() + " on port " + settings.port();
+        return switch (e) {
+            case Refused refused when refused.step.equals("AUTH") ->
+                "The mail server refused the user name or the password. It said: " + e.getMessage();
+            case Refused refused when refused.step.equals("RCPT") ->
+                "The mail server does not send to this address. It said: " + e.getMessage();
+            case Refused refused when refused.step.equals("STARTTLS") ->
+                "The mail server does not offer STARTTLS on port " + settings.port() + ". It said: " + e.getMessage();
+            case Refused refused -> "The mail server refused the email. It said: " + e.getMessage();
+            case UnknownHostException unknown -> "There is no server with the name " + settings.host() + ".";
+            case SSLException ssl -> "No secure connection to " + server + " was possible. Port 465 usually needs SSL, port 587 STARTTLS,"
+                    + " and the certificate has to belong to this server name.";
+            case SocketTimeoutException timeout -> "There was no answer from " + server
+                    + ". Check the port and the encryption. Some hosting providers block mail ports.";
+            case SocketException socket -> "No connection to " + server + " was possible. Check the name and the port.";
+            default -> "The connection to " + server + " broke off. Check the port and the encryption.";
+        };
+    }
 
-        expect(in, 220);
-        command(in, out, "EHLO localhost", 250);
-
-        if (startTls) {
-            command(in, out, "STARTTLS", 220);
-            SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
-            SSLSocket tls = (SSLSocket) factory.createSocket(socket, host, socket.getPort(), true);
-            tls.setSoTimeout(TIMEOUT_MS);
-            checkHostName(tls);
-            tls.startHandshake();
-            in = new BufferedReader(new InputStreamReader(tls.getInputStream(), StandardCharsets.UTF_8));
-            out = new BufferedWriter(new OutputStreamWriter(tls.getOutputStream(), StandardCharsets.UTF_8));
-            command(in, out, "EHLO localhost", 250);
+    static void deliver(MailSettings settings, String to, String subject, String body) throws IOException {
+        String recipient = sanitizeHeader(to);
+        // Anything else could end the address and start a command of its own.
+        if (!recipient.matches("[^\\s<>]+@[^\\s<>]+")) {
+            throw new Refused("RCPT", "not an email address");
         }
 
-        if (user != null && !user.isBlank() && pass != null) {
-            command(in, out, "AUTH LOGIN", 334);
-            command(in, out, Base64.getEncoder().encodeToString(user.getBytes(StandardCharsets.UTF_8)), 334);
-            command(in, out, Base64.getEncoder().encodeToString(pass.getBytes(StandardCharsets.UTF_8)), 235);
+        try (Socket plain = new Socket()) {
+            plain.connect(new InetSocketAddress(settings.host(), settings.port()), TIMEOUT_MS);
+            plain.setSoTimeout(TIMEOUT_MS);
+
+            String encryption = settings.encryption();
+            Connection connection = new Connection(encryption.equals("ssl") ? encrypt(plain, settings) : plain);
+            connection.read("CONNECT", 220);
+            String abilities = connection.ask("EHLO", "EHLO " + MailSettings.domain(), 250);
+
+            if (encryption.equals("starttls")) {
+                connection.ask("STARTTLS", "STARTTLS", 220);
+                connection = new Connection(encrypt(plain, settings));
+                abilities = connection.ask("EHLO", "EHLO " + MailSettings.domain(), 250);
+            }
+
+            if (!settings.user().isEmpty()) {
+                logIn(connection, abilities, settings);
+            }
+
+            connection.ask("MAIL", "MAIL FROM:<" + settings.sender() + ">", 250);
+            connection.ask("RCPT", "RCPT TO:<" + recipient + ">", 250, 251);
+            connection.ask("DATA", "DATA", 354);
+            connection.ask("DATA", message(settings, recipient, subject, body) + ".", 250);
+            connection.write("QUIT");
         }
+    }
 
-        command(in, out, "MAIL FROM:<" + from + ">", 250);
-        command(in, out, "RCPT TO:<" + to + ">", 250, 251);
-        command(in, out, "DATA", 354);
+    private static void logIn(Connection connection, String abilities, MailSettings settings) throws IOException {
+        // Most servers know both ways, some only one of them.
+        if (abilities.toUpperCase(Locale.ROOT).matches("(?s).*AUTH[ =][^\\n]*\\bLOGIN\\b.*")) {
+            connection.ask("AUTH", "AUTH LOGIN", 334);
+            connection.ask("AUTH", base64(settings.user()), 334);
+            connection.ask("AUTH", base64(settings.password()), 235);
+        } else {
+            connection.ask("AUTH", "AUTH PLAIN " + base64("\0" + settings.user() + "\0" + settings.password()), 235);
+        }
+    }
 
+    static String message(MailSettings settings, String to, String subject, String body) {
         StringBuilder data = new StringBuilder();
-        data.append("From: ").append(from).append("\r\n");
+        String name = App.server == null ? "" : sanitizeHeader(App.server.config.getServerName());
+        data.append("From: ").append(name.isEmpty() ? "" : displayName(name) + " ")
+                .append('<').append(settings.sender()).append(">\r\n");
         data.append("To: ").append(to).append("\r\n");
-        data.append("Subject: ").append(subject).append("\r\n");
+        data.append("Subject: ").append(sanitizeHeader(subject)).append("\r\n");
+        // Mails without these two often end up as spam.
+        data.append("Date: ").append(DateTimeFormatter.RFC_1123_DATE_TIME.format(ZonedDateTime.now(ZoneOffset.UTC))).append("\r\n");
+        data.append("Message-ID: <").append(UUID.randomUUID()).append('@').append(MailSettings.domain()).append(">\r\n");
         data.append("MIME-Version: 1.0\r\n");
-        data.append("Content-Type: text/plain; charset=UTF-8\r\n\r\n");
+        data.append("Content-Type: text/plain; charset=UTF-8\r\n");
+        data.append("Content-Transfer-Encoding: 8bit\r\n\r\n");
 
         // Dot-stuff body lines per RFC 5321
         String normalizedBody = (body == null ? "" : body).replace("\r\n", "\n").replace('\r', '\n');
@@ -148,64 +195,76 @@ public final class SmtpMailer {
             }
             data.append(line).append("\r\n");
         }
-        data.append(".\r\n");
-
-        out.write(data.toString());
-        out.flush();
-        expect(in, 250);
-
-        out.write("QUIT\r\n");
-        out.flush();
+        return data.toString();
     }
 
-    private static void command(BufferedReader in, BufferedWriter out, String line, int... expectedCodes)
-            throws IOException {
-        out.write(line);
-        out.write("\r\n");
-        out.flush();
-        expect(in, expectedCodes);
+    /** A name as it may stand in a header: quoted, or encoded in short pieces when it is not plain English. */
+    private static String displayName(String name) {
+        if (name.chars().allMatch(c -> c >= 32 && c < 127)) {
+            return '"' + name.replace("\\", "\\\\").replace("\"", "\\\"") + '"';
+        }
+        int[] letters = name.codePoints().toArray();
+        StringBuilder encoded = new StringBuilder();
+        for (int i = 0; i < letters.length; i += 10) {
+            encoded.append(i == 0 ? "" : " ").append("=?UTF-8?B?")
+                    .append(base64(new String(letters, i, Math.min(10, letters.length - i)))).append("?=");
+        }
+        return encoded.toString();
     }
 
-    private static void expect(BufferedReader in, int... expectedCodes) throws IOException {
-        String lastLine = null;
-        String line;
-        while ((line = in.readLine()) != null) {
-            lastLine = line;
-            if (line.length() < 4 || line.charAt(3) != '-') {
-                break;
+    private static Socket encrypt(Socket plain, MailSettings settings) throws IOException {
+        SSLSocket socket = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault())
+                .createSocket(plain, settings.host(), settings.port(), true);
+        // Without this Java accepts the certificate of any host, and with it the password of the mail account goes to that host.
+        SSLParameters parameters = socket.getSSLParameters();
+        parameters.setEndpointIdentificationAlgorithm("HTTPS");
+        socket.setSSLParameters(parameters);
+        socket.startHandshake();
+        return socket;
+    }
+
+    private static String base64(String text) {
+        return Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static final class Connection {
+        private final BufferedReader in;
+        private final OutputStream out;
+
+        Connection(Socket socket) throws IOException {
+            in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+            out = socket.getOutputStream();
+        }
+
+        void write(String line) throws IOException {
+            out.write((line + "\r\n").getBytes(StandardCharsets.UTF_8));
+            out.flush();
+        }
+
+        String ask(String step, String line, int... expected) throws IOException {
+            write(line);
+            return read(step, expected);
+        }
+
+        /** @return the whole answer, which can have several lines */
+        String read(String step, int... expected) throws IOException {
+            StringBuilder answer = new StringBuilder();
+            String line;
+            do {
+                line = in.readLine();
+                if (line == null || line.length() < 3 || answer.length() > 20_000) {
+                    throw new IOException("No proper answer to " + step);
+                }
+                answer.append(line).append('\n');
+            } while (line.length() > 3 && line.charAt(3) == '-');
+
+            for (int code : expected) {
+                if (line.startsWith(String.valueOf(code))) {
+                    return answer.toString();
+                }
             }
+            String text = answer.toString().strip().replaceAll("\\s+", " ");
+            throw new Refused(step, text.length() > 300 ? text.substring(0, 300) + "..." : text);
         }
-        if (lastLine == null || lastLine.length() < 3) {
-            throw new IOException("Unexpected EOF from SMTP server");
-        }
-        int code;
-        try {
-            code = Integer.parseInt(lastLine.substring(0, 3));
-        } catch (NumberFormatException e) {
-            throw new IOException("Malformed SMTP response: " + lastLine);
-        }
-        for (int expected : expectedCodes) {
-            if (code == expected) {
-                return;
-            }
-        }
-        throw new IOException("SMTP error " + lastLine);
-    }
-
-    private static int parsePort(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return 587;
-        }
-        try {
-            int p = Integer.parseInt(raw.trim());
-            return p > 0 && p <= 65535 ? p : 587;
-        } catch (NumberFormatException e) {
-            return 587;
-        }
-    }
-
-    private static String env(String key) {
-        String value = System.getProperty(key);
-        return value != null ? value : System.getenv(key);
     }
 }

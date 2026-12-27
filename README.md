@@ -8,7 +8,7 @@
 
 - [x] Authentication
     - [x] Two-factor codes, also for the API
-    - [x] Email verification at sign-up (when SMTP is set up)
+    - [x] Email verification at sign-up (when a mail server is set up)
 - [x] Leaderboards
 - [x] Score Submission
     - [x] All Modes Supported
