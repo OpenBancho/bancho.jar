@@ -13,7 +13,10 @@ import com.osuserverlist.bjar.handlers.osu.social.OsuReportHandler;
 import com.osuserverlist.bjar.models.essentials.Channel;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.SendMessagePacket;
+import com.osuserverlist.bjar.models.database.UserEntity;
+import com.osuserverlist.bjar.modules.main.GeoLocation;
 import com.osuserverlist.bjar.repos.MailRepository;
+import com.osuserverlist.bjar.repos.UserRepository;
 import com.osuserverlist.bjar.packets.server.UserServerPackets.UserSilencedPacket;
 import com.osuserverlist.bjar.packets.server.UtilServerPackets.NotificationPacket;
 
@@ -145,6 +148,7 @@ public final class CrossServerBridge {
                             event.path("target_id").asInt(0), event.path("message").asText(""));
                 }
             }
+            case "player_location" -> learnCountry(event.path("user_id").asInt(0), event.path("ip").asText(""));
             // Already in the staff log: lazer.jar wrote it there
             case "report" -> OsuReportHandler.notifyStaff(event.path("reporter").asText(),
                     event.path("target").asText(), event.path("reason").asText());
@@ -311,6 +315,20 @@ public final class CrossServerBridge {
         node.put("username", username == null ? "" : username);
         node.put("message", message == null ? "" : message);
         return node.toString();
+    }
+
+    /** Who only plays osu!(lazer) never logs in here, where the country is looked up otherwise. */
+    private static void learnCountry(int userId, String ip) {
+        UserEntity user = userId <= 0 || ip.isBlank() ? null : UserRepository.findById(userId);
+        if (user == null || !"xx".equalsIgnoreCase(user.getCountry())) {
+            return;
+        }
+        String country = GeoLocation.countryOf(ip);
+        if (!country.equals("xx")) {
+            user.setCountry(country);
+            UserRepository.save(user);
+            logger.info("User <{}> plays from <{}>", userId, country);
+        }
     }
 
     public static JsonNode parseEvent(String json) {

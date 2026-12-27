@@ -69,6 +69,10 @@ public class GeoLocation {
     /** @return the country as two small letters, xx when it is not known */
     public static String countryOf(String ip) {
         GeoResponse found = provider == null ? UNKNOWN : provider.getCountryCode(ip);
+        if (found == null) {
+            // The location file is not there yet.
+            found = UNKNOWN;
+        }
         return Country.getById(found.getCountryId()).name().toLowerCase(java.util.Locale.ROOT);
     }
 
