@@ -13,10 +13,13 @@ import com.osuserverlist.bjar.App;
 import com.osuserverlist.bjar.models.api.ApiDto;
 import com.osuserverlist.bjar.models.api.ApiPagination;
 import com.osuserverlist.bjar.models.api.ApiVisibility;
+import com.osuserverlist.bjar.models.database.UserEntity;
+import com.osuserverlist.bjar.modules.account.ClientExclusivity;
 import com.osuserverlist.bjar.modules.main.WebEngine.Host;
 import com.osuserverlist.bjar.modules.main.WebEngine.HttpMethod;
 import com.osuserverlist.bjar.modules.main.WebEngine.Path;
 
+import io.ebean.DB;
 import io.javalin.http.Context;
 import io.javalin.http.Handler;
 import io.javalin.openapi.OpenApi;
@@ -76,6 +79,20 @@ public class OnlineAPIHandler implements Handler {
                     return row;
                 })
                 .collect(Collectors.toList());
+
+        Set<Integer> lazerOnly = new HashSet<>(ClientExclusivity.getLazerOnlineIds());
+        lazerOnly.removeAll(seen);
+        if (!lazerOnly.isEmpty()) {
+            List<UserEntity> lazerUsers = DB.find(UserEntity.class).where().idIn(lazerOnly).findList();
+            for (UserEntity user : lazerUsers) {
+                if (ApiVisibility.isPublic(user) && seen.add(user.getId())) {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("id", user.getId());
+                    row.put("name", user.getName());
+                    all.add(row);
+                }
+            }
+        }
 
         long count = all.size();
         List<Map<String, Object>> page = all.stream()

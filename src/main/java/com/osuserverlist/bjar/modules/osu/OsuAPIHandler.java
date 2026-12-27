@@ -73,6 +73,29 @@ public class OsuAPIHandler {
         }
     }
 
+    public BeatmapEntity getBeatmapBySetId(long setId) {
+        BeatmapEntity cached = BeatmapRepository.findFirstBySetId(setId);
+        if (cached != null) {
+            return cached;
+        }
+
+        if (osuAPI == null) {
+            return null;
+        }
+
+        try {
+            BeatmapSet set = osuAPI.getBeatmapSet(setId).get();
+            var list = set.getAsList();
+            if (list.isEmpty()) {
+                return null;
+            }
+            scheduleMapsetCaching(setId);
+            return BeatmapEntity.fromBeatmap(list.getFirst());
+        } catch (BeatmapException e) {
+            return null;
+        }
+    }
+
     public BeatmapEntity getBeatmapByHash(String md5) {
         BeatmapEntity cached = BeatmapRepository.findByMd5(md5);
         if (cached != null) {

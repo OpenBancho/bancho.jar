@@ -37,6 +37,11 @@ public class ModeStats {
         this.pp = stats.pp;
         this.totalHits = stats.totalHits;
         this.playtime = stats.playtime;
+        this.xhCount = stats.xhCount;
+        this.xCount = stats.xCount;
+        this.shCount = stats.shCount;
+        this.sCount = stats.sCount;
+        this.aCount = stats.aCount;
     }
 
     public static ModeStats fromEntity(StatsEntity statsEntity, int mode, Player player) {
@@ -76,63 +81,53 @@ public class ModeStats {
         // two hundred days of playtime per submitted score. A single play
         // never runs for hours, so anything above that is ignored.
         playtime += Math.max(0, Math.min(MAX_PLAY_SECONDS, s.getTimeElapsed() / 1000));
+        int baseMode = Math.floorMod(s.getMode(), 4);
         totalHits += s.getN300()
                 + s.getN100()
                 + s.getN50()
-                + s.getNmiss();
+                + (baseMode == 3 ? s.getNgeki() + s.getNkatu() : 0);
 
-        if(s.isPassed()) {
+        if (s.isPassed()) {
             maxCombo = Math.max(maxCombo, s.getMax_combo());
-
-            if (accuracy == 0) {
-                accuracy = (float) s.getAccuracy();
-            } else {
-                accuracy = calculateAccuracy((float) s.getAccuracy(), accuracy);
-            }
-
-            switch(Grade.fromString(s.getGrade())) {
-                case XH:
-                    xhCount++;
-                    break;
-                case X:
-                    xCount++;
-                    break;
-                case SH:
-                    shCount++;
-                    break;
-                case S:
-                    sCount++;
-                    break;
-                case A:
-                    aCount++;
-                    break;
-                default:
-                    break;
-
-            }
         }
     }
 
     /**
      * Adds the ranked part of a score. The score itself is already counted
-     * by {@link #addScore(Score)}, which every submission goes through, so
-     * calling it again here counted plays, playtime, total score, hits and
-     * grades twice for every personal best on a ranked map.
+     * by {@link #addScore(Score)}, which every submission goes through.
      */
     public void addRankedScore(Score s, double pp) {
-        rankedScore += s.getScore();
-
-        this.pp = (int) pp;
+        applyPersonalBest(s, 0L, null, pp, this.accuracy);
     }
 
-    private float calculateAccuracy(float scoreAcc, float totalAcc) {
-        if (scoreAcc > 1.0f) {
-            scoreAcc /= 100.0f; // Convert from percentage to decimal if needed
+    /**
+     * Updates ranked score, weighted PP, weighted accuracy, and grade counts
+     * when a new ranked/approved personal best replaces an optional previous PB.
+     */
+    public void applyPersonalBest(Score newScore, long prevBestScore, String prevBestGrade,
+            double weightedPp, double weightedAccuracy) {
+        rankedScore += Math.max(0L, newScore.getScore() - prevBestScore);
+        this.pp = (int) Math.round(weightedPp);
+        this.accuracy = (float) weightedAccuracy;
+
+        if (prevBestGrade != null && !prevBestGrade.isEmpty()) {
+            adjustGradeCount(prevBestGrade, -1);
         }
-        if (totalAcc > 1.0f) {
-            totalAcc /= 100.0f; // Convert from percentage to decimal if needed
+        if (newScore.getGrade() != null && !newScore.getGrade().isEmpty()) {
+            adjustGradeCount(newScore.getGrade(), 1);
         }
-        return (scoreAcc + totalAcc) / 2;
+    }
+
+    private void adjustGradeCount(String grade, int delta) {
+        switch (grade) {
+            case "XH" -> xhCount = Math.max(0, xhCount + delta);
+            case "X" -> xCount = Math.max(0, xCount + delta);
+            case "SH" -> shCount = Math.max(0, shCount + delta);
+            case "S" -> sCount = Math.max(0, sCount + delta);
+            case "A" -> aCount = Math.max(0, aCount + delta);
+            default -> {
+            }
+        }
     }
 
     public enum Grade {

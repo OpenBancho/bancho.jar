@@ -33,7 +33,7 @@ public class UserStatsPresencePackets {
 
             Player requestedPlayer = App.server.playerManager.getById(userId);
 
-            if (requestedPlayer != null) {
+            if (requestedPlayer != null && !requestedPlayer.isRestricted()) {
                 player.sendPacket(new UserPresencePacket(requestedPlayer));
             } else {
                 logger.warn("Requested player not found for {}", player.toString());
@@ -41,6 +41,21 @@ public class UserStatsPresencePackets {
 
         }
 
+        return true;
+    }
+
+    @ClientPacket(ClientPackets.USER_PRESENCE_REQUEST_ALL)
+    public boolean userPresenceRequestAll(BanchoPacket packet, BanchoPacketReader reader, Player player) throws IOException {
+        try {
+            reader.readInt(); // client's ingame time (unused)
+        } catch (Exception ignored) {
+        }
+
+        for (Player online : App.server.playerManager.getAllSessions()) {
+            if (online.getId() != player.getId() && !online.isRestricted()) {
+                player.sendPacket(new UserPresencePacket(online));
+            }
+        }
         return true;
     }
 

@@ -74,6 +74,11 @@ public class SearchPlayersAPIHandler implements Handler {
             where.ilike("name", "%" + query.trim() + "%");
         }
 
+        String country = ApiPagination.parseCountry(ctx.queryParam("country"));
+        if (country != null) {
+            where.eq("country", country);
+        }
+
         PagedList<UserEntity> paged = where
                 .orderBy("id asc")
                 .setFirstRow(offset)

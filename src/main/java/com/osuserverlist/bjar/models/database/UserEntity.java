@@ -91,4 +91,8 @@ public class UserEntity {
 
     @Column(name = "api_key", length = 36)
     private String apiKey;
+
+    /** SHA-256 hash of the account's IRC token for 2FA accounts. */
+    @Column(name = "irc_token", length = 128)
+    private String ircToken;
 }

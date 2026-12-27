@@ -1,5 +1,9 @@
 package com.osuserverlist.bjar.modules.account;
 
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -55,6 +59,25 @@ public final class ClientExclusivity {
             Redis.getClient().srem(BANCHO_SET, String.valueOf(userId));
         } catch (Exception e) {
             logger.warn("Could not clear bancho presence of <{}>: {}", userId, e.getMessage());
+        }
+    }
+
+    /** Active user IDs online in osu!lazer within the last 60 seconds. */
+    public static Set<Integer> getLazerOnlineIds() {
+        try {
+            long min = System.currentTimeMillis() - LAZER_ACTIVE_WINDOW_MS;
+            List<String> members = Redis.getClient().zrangeByScore(LAZER_ZSET, min, Double.POSITIVE_INFINITY);
+            Set<Integer> ids = new HashSet<>(members.size());
+            for (String member : members) {
+                try {
+                    ids.add(Integer.parseInt(member));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            return ids;
+        } catch (Exception e) {
+            logger.warn("Could not list lazer online users: {}", e.getMessage());
+            return Set.of();
         }
     }
 

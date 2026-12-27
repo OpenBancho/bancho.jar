@@ -83,7 +83,7 @@ public class OsuReportHandler implements Handler {
 
         logger.info("{} reported {}: {}", reporter.getUsername(), target.getName(), reason);
 
-        notifyStaff(reporter, target, reason);
+        notifyStaff(reporter.getUsername(), target.getName(), reason);
 
         ctx.status(200).result("");
     }
@@ -138,9 +138,9 @@ public class OsuReportHandler implements Handler {
     }
 
     /** Tells every member of staff who is currently online. */
-    private static void notifyStaff(Player reporter, UserEntity target, String reason) {
+    public static void notifyStaff(String reporterName, String targetName, String reason) {
         String message = String.format("[REPORT] %s reported %s: %s",
-                reporter.getUsername(), target.getName(), reason);
+                reporterName, targetName, reason);
 
         Player bot = App.server.botPlayer;
 

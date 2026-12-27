@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.osuserverlist.bjar.App;
 import com.osuserverlist.bjar.handlers.api.oauth.ApiAuth;
 import com.osuserverlist.bjar.models.database.UserEntity;
+import com.osuserverlist.bjar.modules.account.BackupCodeService;
 import com.osuserverlist.bjar.modules.account.QrCode;
 import com.osuserverlist.bjar.modules.account.TotpService;
 import com.osuserverlist.bjar.modules.account.TwoFactorService;
@@ -79,11 +80,13 @@ public final class TwoFactorHandler implements Handler {
             return;
         }
 
+        boolean enabled = TotpService.enabled(user.getTotpSecret());
         Map<String, Object> body = ApiAuth.success();
-        body.put("enabled", TotpService.enabled(user.getTotpSecret()));
+        body.put("enabled", enabled);
         // Whether a setup is half finished, so the page can offer to carry on with it rather
         // than silently hand out a second secret.
         body.put("pending", TwoFactorService.pending(user.getId()) != null);
+        body.put("backup_codes_remaining", enabled ? BackupCodeService.remaining(user.getId()) : 0);
 
         ctx.json(body);
     }
@@ -101,7 +104,7 @@ public final class TwoFactorHandler implements Handler {
 
         String action = ApiAuth.stringField(body, "action");
         if (action == null) {
-            ApiAuth.badRequest(ctx, "An action is required: setup, enable, disable or verify.");
+            ApiAuth.badRequest(ctx, "An action is required: setup, enable, disable, verify or regenerate_codes.");
             return;
         }
 
@@ -110,6 +113,7 @@ public final class TwoFactorHandler implements Handler {
             case "enable" -> enable(ctx, token, body);
             case "disable" -> disable(ctx, token, body);
             case "verify" -> verify(ctx, token, body);
+            case "regenerate_codes" -> regenerateCodes(ctx, token, body);
             default -> ApiAuth.badRequest(ctx, "Unknown action: " + action + ".");
         }
     }
@@ -190,11 +194,13 @@ public final class TwoFactorHandler implements Handler {
         TwoFactorService.clearPending(user.getId());
         // A machine trusted under an older secret has proven nothing about this one.
         TwoFactorService.forgetDevices(user.getId());
+        var backupCodes = BackupCodeService.regenerate(user.getId());
 
         logger.info("User <{}> turned two factor authentication on from <{}>", user.getId(), com.osuserverlist.bjar.modules.util.ClientIp.of(ctx));
 
         Map<String, Object> response = ApiAuth.success();
         response.put("enabled", true);
+        response.put("backup_codes", backupCodes);
 
         ctx.json(response);
     }
@@ -236,7 +242,8 @@ public final class TwoFactorHandler implements Handler {
             return;
         }
 
-        if (!TotpService.verify(user.getTotpSecret(), code)) {
+        if (!TotpService.verify(user.getTotpSecret(), code)
+                && !BackupCodeService.consume(user.getId(), code)) {
             TwoFactorService.countFailure(bucket);
 
             logger.warn("Rejected a 2FA code for user <{}> from <{}>", user.getId(), com.osuserverlist.bjar.modules.util.ClientIp.of(ctx));
@@ -275,12 +282,33 @@ public final class TwoFactorHandler implements Handler {
 
         TwoFactorService.clearPending(user.getId());
         TwoFactorService.forgetDevices(user.getId());
+        BackupCodeService.clear(user.getId());
 
         logger.info("User <{}> turned two factor authentication off from <{}>", user.getId(), com.osuserverlist.bjar.modules.util.ClientIp.of(ctx));
 
         Map<String, Object> response = ApiAuth.success();
         response.put("enabled", false);
 
+        ctx.json(response);
+    }
+
+    private void regenerateCodes(Context ctx, OAuthToken token, JsonNode body) {
+        UserEntity user = confirmPassword(ctx, token, body);
+        if (user == null) {
+            return;
+        }
+
+        if (!TotpService.enabled(user.getTotpSecret())) {
+            ApiAuth.badRequest(ctx, "This account has no authenticator set up.");
+            return;
+        }
+
+        if (!com.osuserverlist.bjar.handlers.api.me.MeSupport.requireSecondFactor(ctx, user, body)) {
+            return;
+        }
+
+        Map<String, Object> response = ApiAuth.success();
+        response.put("backup_codes", BackupCodeService.regenerate(user.getId()));
         ctx.json(response);
     }
 }

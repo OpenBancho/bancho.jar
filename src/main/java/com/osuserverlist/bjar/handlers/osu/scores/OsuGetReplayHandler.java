@@ -41,7 +41,7 @@ public class OsuGetReplayHandler implements Handler {
 
         // TODO: Increase replay watched count in database
 
-        File replayFile = new File("data/replays/" + String.valueOf(replayId) + ".osr");
+        File replayFile = App.replaysDir().resolve(replayId + ".osr").toFile();
         if (Files.exists(replayFile.toPath())) {
             try {
                 DB.sqlUpdate("UPDATE stats s JOIN scores sc ON sc.userid = s.id AND sc.mode = s.mode "

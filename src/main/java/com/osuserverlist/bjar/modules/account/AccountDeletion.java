@@ -16,6 +16,7 @@ import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.modules.admin.AdminActions;
 import com.osuserverlist.bjar.modules.admin.ProfileContent;
 import com.osuserverlist.bjar.modules.clan.ClanService;
+import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
 import com.osuserverlist.bjar.modules.datastore.Redis;
 import com.osuserverlist.bjar.packets.server.UtilServerPackets.NotificationPacket;
 
@@ -48,6 +49,8 @@ public final class AccountDeletion {
             new String[] { "rank_history", "userid" },
             new String[] { "map_requests", "player_id" },
             new String[] { "player_group_members", "userid" },
+            new String[] { "user_2fa_backup_codes", "user_id" },
+            new String[] { "appeals", "user_id" },
             new String[] { "score_pins", "user_id" },
             new String[] { "beatmapset_ratings", "user_id" },
             new String[] { "beatmap_tag_votes", "user_id" },
@@ -92,11 +95,13 @@ public final class AccountDeletion {
         for (int mode = 0; mode < AdminActions.MODE_COUNT; mode++) {
             Redis.getClient().zrem("bjar:leaderboard:" + mode, String.valueOf(userId));
         }
+        CrossServerBridge.publishUserRestrict(userId);
 
         try {
             ProfileContent.deleteFiles(userId, Path.of("data", "assets"));
+            Path replaysDir = App.replaysDir();
             for (long score : scores) {
-                Files.deleteIfExists(Path.of("data", "replays", score + ".osr"));
+                Files.deleteIfExists(replaysDir.resolve(score + ".osr"));
             }
         } catch (IOException e) {
             logger.error("Not every file of the deleted account <{}> could be removed", userId, e);

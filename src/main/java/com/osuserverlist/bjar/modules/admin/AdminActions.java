@@ -20,9 +20,11 @@ import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.models.osu.Privileges;
 import com.osuserverlist.bjar.modules.account.PasswordResetService;
 import com.osuserverlist.bjar.modules.clan.ClanService;
+import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
 import com.osuserverlist.bjar.modules.datastore.Redis;
 import com.osuserverlist.bjar.modules.main.GeoLocation;
 import com.osuserverlist.bjar.modules.recalc.BeatmapRecalculator;
+import com.osuserverlist.bjar.packets.server.UserServerPackets.UserSilencedPacket;
 import com.osuserverlist.bjar.packets.server.UtilServerPackets.NotificationPacket;
 import com.osuserverlist.bjar.repos.BeatmapRepository;
 import com.osuserverlist.bjar.repos.GroupRepository;
@@ -80,6 +82,7 @@ public final class AdminActions {
 
         logger.info("Admin <{}> restricted user <{}> (reason: {})", actorId, userId, reason);
         record(actorId, userId, "restrict", reason);
+        CrossServerBridge.publishUserRestrict(userId);
 
         return true;
     }
@@ -190,6 +193,7 @@ public final class AdminActions {
         }
 
         logger.info("Admin <{}> broadcasted an alert to <{}> session(s)", actorId, delivered);
+        CrossServerBridge.publishServerAlert(message);
 
         return delivered;
     }
@@ -301,6 +305,11 @@ public final class AdminActions {
         // sorted sets until someone recomputes them, so unranking has to do it here.
         BeatmapRecalculator.recalcForMap(beatmapId);
 
+        var beatmap = BeatmapRepository.findById(beatmapId);
+        if (beatmap != null) {
+            CrossServerBridge.publishBeatmapStatus(beatmap.getMd5(), beatmap.getSetId());
+        }
+
         return true;
     }
 
@@ -320,6 +329,7 @@ public final class AdminActions {
                 actorId, setId, status, affected, frozen);
 
         BeatmapRecalculator.recalcForSet(setId);
+        CrossServerBridge.publishBeatmapStatus("", setId);
 
         return true;
     }
@@ -431,16 +441,24 @@ public final class AdminActions {
                 ? "You have been silenced."
                 : "You have been silenced: " + reason;
 
-        for (Player player : sessionsOf(userId)) {
-            player.setSilenceEnd(silenceEnd);
-            player.sendPacket(new NotificationPacket(message));
-            App.server.playerManager.silence(player, silenceEnd);
+        for (Player player : App.server.playerManager.getAllSessions()) {
+            if (player.isBot()) {
+                continue;
+            }
+            if (player.getId() == userId) {
+                player.setSilenceEnd(silenceEnd);
+                player.sendPacket(new NotificationPacket(message));
+                App.server.playerManager.silence(player, silenceEnd);
+            } else {
+                player.sendPacket(new UserSilencedPacket(userId));
+            }
         }
 
         logger.info("Admin <{}> silenced user <{}> for <{}s> (reason: {})",
                 actorId, userId, seconds, reason);
         record(actorId, userId, "silence",
                 "Silenced for " + seconds + "s. " + (reason == null ? "" : reason));
+        CrossServerBridge.publishUserSilence(userId, silenceEnd);
 
         return silenceEnd;
     }
@@ -467,6 +485,7 @@ public final class AdminActions {
 
         logger.info("Admin <{}> unsilenced user <{}> (reason: {})", actorId, userId, reason);
         record(actorId, userId, "unsilence", reason);
+        CrossServerBridge.publishUserSilence(userId, 0);
 
         return true;
     }

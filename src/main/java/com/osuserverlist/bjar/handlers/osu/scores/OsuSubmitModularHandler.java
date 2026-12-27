@@ -2,7 +2,6 @@ package com.osuserverlist.bjar.handlers.osu.scores;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,6 +20,7 @@ import com.osuserverlist.bjar.models.essentials.ModeStats;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.models.essentials.Score;
 import com.osuserverlist.bjar.models.osu.GameMode;
+import com.osuserverlist.bjar.models.osu.Mods;
 import com.osuserverlist.bjar.models.osu.Privileges;
 import com.osuserverlist.bjar.models.osu.SubmitResponse;
 import com.osuserverlist.bjar.modules.datastore.Redis;
@@ -80,14 +80,6 @@ public class OsuSubmitModularHandler implements Handler {
             return;
         }
 
-        UploadedFile fileUpload = ctx.uploadedFile("score");
-        if (fileUpload == null) {
-            ctx.status(400).result("No replay file uploaded.");
-            return;
-        }
-        // Read on the request thread before ctx returns; Jetty closes temp multipart streams afterwards.
-        byte[] replayBytes = fileUpload.content().readAllBytes();
-
         Score s = Score.fromSubmission(data, p);
 
         if (!isPlausible(s)) {
@@ -96,7 +88,22 @@ public class OsuSubmitModularHandler implements Handler {
             return;
         }
 
+        if (hasIncompatibleMods(s.getMods())) {
+            logger.warn("Rejected incompatible mods {} from player {}", s.getMods(), p);
+            ctx.status(400).result("Invalid mod combination.");
+            return;
+        }
+
+        UploadedFile fileUpload = ctx.uploadedFile("score");
+        if (fileUpload == null && s.isPassed()) {
+            ctx.status(400).result("No replay file uploaded.");
+            return;
+        }
+        // Read on the request thread before ctx returns; Jetty closes temp multipart streams afterwards.
+        byte[] replayBytes = fileUpload != null ? fileUpload.content().readAllBytes() : null;
+
         GameMode realGameMode = GameMode.fromValue(s.getMode(), s.getMods());
+        boolean unrankedMods = hasUnrankedMods(s.getMods());
 
         BeatmapEntity beatmap = server.osuAPIHandler.getBeatmapByHash(submitResponse.getUpdatedBeatmapHash());
         if (beatmap == null) {
@@ -106,8 +113,11 @@ public class OsuSubmitModularHandler implements Handler {
 
         s.setBeatmapId(beatmap.getId());
 
-        byte[] mapData = OsuMapDownloader.downloadMap(s.getBeatmapId());
-        double pp = server.performance.calculate(s, mapData);
+        double pp = 0.0;
+        if (!unrankedMods) {
+            byte[] mapData = OsuMapDownloader.downloadMap(s.getBeatmapId());
+            pp = server.performance.calculate(s, mapData);
+        }
         s.setPp(pp);
         // Keep the checksum the client computed for this play. It covers the
         // score itself, which makes it a reliable marker of a replayed
@@ -139,16 +149,24 @@ public class OsuSubmitModularHandler implements Handler {
         Score bestScore = (bestScoreEntity != null) ? Score.fromEntity(bestScoreEntity, beatmap) : null;
 
         boolean hasPreviousBest = bestScore != null;
+        boolean ppRankedMode = realGameMode.getValue() >= 4;
 
-        boolean isPersonalBest = !hasPreviousBest || s.getScore() > bestScore.getScore();
+        boolean isBetterScore = !hasPreviousBest
+                || (ppRankedMode
+                        ? (s.getPp() > bestScore.getPp()
+                                || (Double.compare(s.getPp(), bestScore.getPp()) == 0
+                                        && s.getScore() > bestScore.getScore()))
+                        : s.getScore() > bestScore.getScore());
+        boolean isPersonalBest = s.isPassed() && !unrankedMods && isBetterScore;
 
         int prevMapRank = 0;
         if (hasPreviousBest) {
             prevMapRank = ScoreRepository.getPreviousRank(beatmap.getMd5(), realGameMode.getValue(), p.getEntity(),
-                    bestScore.getScore());
+                    bestScore.getScore(), bestScore.getPp());
         }
 
-        int scoreStatus = (isPersonalBest && s.isPassed()) ? 2 : 0;
+        // 0 = failed, 1 = passed non-PB, 2 = current overall PB.
+        int scoreStatus = !s.isPassed() ? 0 : (isPersonalBest ? 2 : 1);
 
         ScoreEntity scoreEntity = new ScoreEntity();
         scoreEntity.setUser(p.getEntity());
@@ -188,9 +206,9 @@ public class OsuSubmitModularHandler implements Handler {
 
         s.setId(newScoreId);
 
-        // Demote the old personal best
-        if (isPersonalBest && bestScore != null && bestScore.getId() != -1) {
-            bestScoreEntity.setStatus(0);
+        // Demote the old personal best to passed non-PB so mod leaderboards still see it.
+        if (isPersonalBest && bestScoreEntity != null) {
+            bestScoreEntity.setStatus(1);
             ScoreRepository.save(bestScoreEntity);
         }
 
@@ -208,9 +226,11 @@ public class OsuSubmitModularHandler implements Handler {
         // the play and pass count back to the client.
         beatmap.setPlays((beatmap.getPlays() == null ? 0 : beatmap.getPlays()) + 1);
 
-        int rank = ScoreRepository.getRank(beatmap.getMd5(), realGameMode.getValue(), s.getScore());
+        int rank = ScoreRepository.getRank(beatmap.getMd5(), realGameMode.getValue(), s.getScore(), s.getPp());
+        boolean isLeaderboardMap = beatmap.getStatus() == 1 || beatmap.getStatus() == 2 || beatmap.getStatus() == 4;
 
-        if (s.isPassed() && rank == 1 && Privileges.fromInt(p.getServerPrivileges()).contains(Privileges.UNRESTRICTED)) {
+        if (isPersonalBest && isLeaderboardMap && rank == 1
+                && Privileges.fromInt(p.getServerPrivileges()).contains(Privileges.UNRESTRICTED)) {
             String ann = String.format(
                     "\u0001ACTION achieved #1 on %s with %.2f%% for %.2fpp",
                     beatmap.toEmbed(),
@@ -225,23 +245,28 @@ public class OsuSubmitModularHandler implements Handler {
             }
         }
 
-        // Weighted PP: only meaningful when this is a new personal best.
-        // Using status=1 is safe here because we just finished demoting the old PB.
-
-        double totalPp = 0.0;
-        if (isPersonalBest && s.isPassed()) {
-            totalPp = ScoreRepository.calculateWeightedPp(p.getId(), realGameMode.getValue());
+        int modeValue = realGameMode.getValue();
+        ModeStats playerStats = p.getModeStats()[modeValue];
+        if (playerStats == null) {
+            playerStats = new ModeStats();
+            playerStats.setMode(modeValue);
+            p.getModeStats()[modeValue] = playerStats;
         }
-
-        ModeStats playerStats = p.getModeStats()[realGameMode.getValue()];
         ModeStats oldStats = new ModeStats(playerStats); // deep-copy before mutation
 
         playerStats.addScore(s);
-        if (isPersonalBest && s.isPassed() && (beatmap.getStatus() == 1 || beatmap.getStatus() == 2)) {
-            playerStats.addRankedScore(s, totalPp);
+        if (isPersonalBest && (beatmap.getStatus() == 1 || beatmap.getStatus() == 2)) {
+            double totalPp = ScoreRepository.calculateWeightedPp(p.getId(), modeValue);
+            double weightedAcc = ScoreRepository.calculateWeightedAccuracy(p.getId(), modeValue);
+            playerStats.applyPersonalBest(
+                    s,
+                    hasPreviousBest ? bestScore.getScore() : 0L,
+                    hasPreviousBest ? bestScore.getGrade() : null,
+                    totalPp,
+                    weightedAcc);
             if (Privileges.has(p.getServerPrivileges(), Privileges.UNRESTRICTED)) {
-                Redis.getClient().zadd("bjar:leaderboard:" + realGameMode.getValue(), totalPp, String.valueOf(p.getId()));
-                Long redisRank = Redis.getClient().zrevrank("bjar:leaderboard:" + realGameMode.getValue(),
+                Redis.getClient().zadd("bjar:leaderboard:" + modeValue, totalPp, String.valueOf(p.getId()));
+                Long redisRank = Redis.getClient().zrevrank("bjar:leaderboard:" + modeValue,
                         String.valueOf(p.getId()));
                 playerStats.setGlobalRank((redisRank != null ? Math.toIntExact(redisRank) : -1) + 1);
             }
@@ -250,10 +275,12 @@ public class OsuSubmitModularHandler implements Handler {
         p.sendPacket(new UserStatsPacket(p));
 
         // ---- Build response ----
+        String domain = server.enviromentConfig.getDomain();
+        String baseWebUrl = (domain == null || domain.isBlank()) ? "https://osu.ppy.sh" : "https://osu." + domain;
 
         List<String> chart1 = new ArrayList<>();
         chart1.add("chartId:beatmap");
-        chart1.add("chartUrl:https://osu.ppy.sh/b/" + beatmap.getId());
+        chart1.add("chartUrl:" + baseWebUrl + "/b/" + beatmap.getId());
         chart1.add("chartName:Beatmap Ranking");
         chart1.add(addChart("rank", prevMapRank, rank));
         chart1.add(addChart("score", hasPreviousBest ? bestScore.getScore() : 0, s.getScore()));
@@ -265,7 +292,7 @@ public class OsuSubmitModularHandler implements Handler {
 
         List<String> chart2 = new ArrayList<>();
         chart2.add("chartId:overall");
-        chart2.add("chartUrl:https://osu.ppy.sh/u/" + s.getPlayerId());
+        chart2.add("chartUrl:" + baseWebUrl + "/u/" + s.getPlayerId());
         chart2.add("chartName:User Ranking");
 
         if (isPersonalBest) {
@@ -348,7 +375,9 @@ public class OsuSubmitModularHandler implements Handler {
         server.executor.submit(() -> {
             try {
                 if (replayBytes != null && replayBytes.length > 0) {
-                    Files.write(Paths.get("data/replays").resolve(s.getId() + ".osr"), replayBytes);
+                    java.nio.file.Path replayPath = App.replaysDir().resolve(s.getId() + ".osr");
+                    Files.createDirectories(replayPath.getParent());
+                    Files.write(replayPath, replayBytes);
                 }
             } catch (Exception e) {
                 logger.error("Error saving replay file for score {}: {}", s.getId(), e.getMessage());
@@ -409,6 +438,22 @@ public class OsuSubmitModularHandler implements Handler {
                 && s.getNgeki() >= 0
                 && s.getNkatu() >= 0
                 && s.getNmiss() >= 0;
+    }
+
+    private static boolean hasUnrankedMods(int mods) {
+        int unranked = Mods.Autoplay.getValue()
+                | Mods.Cinema.getValue()
+                | Mods.Target.getValue()
+                | Mods.ScoreV2.getValue();
+        return (mods & unranked) != 0;
+    }
+
+    private static boolean hasIncompatibleMods(int mods) {
+        return (Mods.hasMod(mods, Mods.HardRock) && Mods.hasMod(mods, Mods.Easy))
+                || (Mods.hasMod(mods, Mods.DoubleTime) && Mods.hasMod(mods, Mods.HalfTime))
+                || (Mods.hasMod(mods, Mods.Relax) && Mods.hasMod(mods, Mods.Relax2))
+                || (Mods.hasMod(mods, Mods.SuddenDeath) && Mods.hasMod(mods, Mods.NoFail))
+                || (Mods.hasMod(mods, Mods.Perfect) && Mods.hasMod(mods, Mods.NoFail));
     }
 
     private String addChart(String name, Object prev, Object after) {

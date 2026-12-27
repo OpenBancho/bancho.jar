@@ -1,0 +1,264 @@
+package com.osuserverlist.bjar.modules.datastore;
+
+import java.util.Set;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.osuserverlist.bjar.Server;
+import com.osuserverlist.bjar.models.essentials.Channel;
+import com.osuserverlist.bjar.models.essentials.Player;
+import com.osuserverlist.bjar.packets.server.ChatServerPackets.SendMessagePacket;
+import com.osuserverlist.bjar.packets.server.UserServerPackets.UserSilencedPacket;
+import com.osuserverlist.bjar.packets.server.UtilServerPackets.NotificationPacket;
+
+import redis.clients.jedis.JedisPubSub;
+
+/**
+ * Redis Pub/Sub bridge ({@value #CHANNEL}) syncing moderation, alerts,
+ * beatmap status changes, and public chat between bancho.jar and lazer.jar.
+ */
+public final class CrossServerBridge {
+
+    private static final Logger logger = LoggerFactory.getLogger(CrossServerBridge.class);
+
+    public static final String CHANNEL = "bjar:events";
+    public static final String SOURCE = "bancho";
+    private static final Set<String> PUBLIC_CHANNELS = Set.of("#osu", "#lobby", "#announce");
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    private static volatile boolean running = false;
+    private static volatile JedisPubSub activeSub;
+    private static Thread subscriberThread;
+
+    private CrossServerBridge() {
+    }
+
+    public static synchronized void start(Server server) {
+        if (running) {
+            return;
+        }
+        running = true;
+        subscriberThread = Thread.ofPlatform()
+                .daemon(true)
+                .name("bjar-events-sub")
+                .start(() -> subscribeLoop(server));
+    }
+
+    public static synchronized void stop() {
+        running = false;
+        JedisPubSub sub = activeSub;
+        if (sub != null && sub.isSubscribed()) {
+            try {
+                sub.unsubscribe();
+            } catch (Exception ignored) {
+            }
+        }
+        activeSub = null;
+        if (subscriberThread != null) {
+            subscriberThread.interrupt();
+            subscriberThread = null;
+        }
+    }
+
+    private static void subscribeLoop(Server server) {
+        while (running) {
+            try {
+                JedisPubSub sub = new JedisPubSub() {
+                    @Override
+                    public void onMessage(String channel, String message) {
+                        if (!CHANNEL.equals(channel)) {
+                            return;
+                        }
+                        try {
+                            handleEvent(server, message);
+                        } catch (Exception e) {
+                            logger.warn("Failed to handle cross-server event: {}", e.getMessage());
+                        }
+                    }
+                };
+                activeSub = sub;
+                Redis.getClient().subscribe(sub, CHANNEL);
+            } catch (Exception e) {
+                if (running) {
+                    logger.warn("CrossServerBridge subscription dropped, retrying: {}", e.getMessage());
+                    try {
+                        Thread.sleep(2000L);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            } finally {
+                activeSub = null;
+            }
+        }
+    }
+
+    public static void handleEvent(Server server, String json) {
+        JsonNode event = parseEvent(json);
+        if (event == null || !event.hasNonNull("type")) {
+            return;
+        }
+
+        String type = event.get("type").asText();
+        switch (type) {
+            case "chat_message" -> {
+                if (SOURCE.equals(event.path("source").asText(""))) {
+                    return;
+                }
+                String channelName = event.path("channel").asText("");
+                if (!PUBLIC_CHANNELS.contains(channelName)) {
+                    return;
+                }
+                Channel channel = server.channelManager.get(channelName);
+                if (channel == null) {
+                    return;
+                }
+                int userId = event.path("user_id").asInt(0);
+                String username = event.path("username").asText("");
+                String message = event.path("message").asText("");
+                if (username.isEmpty() || message.isEmpty()) {
+                    return;
+                }
+                SendMessagePacket packet = new SendMessagePacket(username, message, channelName, userId);
+                channel.getPlayers().forEach(p -> {
+                    if (!p.isBot()) {
+                        p.sendPacket(packet);
+                    }
+                });
+            }
+            case "server_alert" -> {
+                String message = event.path("message").asText("");
+                if (message.isEmpty()) {
+                    return;
+                }
+                NotificationPacket packet = new NotificationPacket(message);
+                server.playerManager.getAllSessions().forEach(p -> {
+                    if (!p.isBot()) {
+                        p.sendPacket(packet);
+                    }
+                });
+            }
+            case "user_restrict" -> {
+                int userId = event.path("user_id").asInt(0);
+                if (userId <= 0) {
+                    return;
+                }
+                for (Player p : server.playerManager.getAllSessions()) {
+                    if (p.getId() == userId && !p.isBot()) {
+                        server.playerManager.restrict(p);
+                    }
+                }
+            }
+            case "user_silence" -> {
+                int userId = event.path("user_id").asInt(0);
+                int until = event.path("until").asInt(0);
+                if (userId <= 0) {
+                    return;
+                }
+                for (Player p : server.playerManager.getAllSessions()) {
+                    if (p.getId() == userId && !p.isBot()) {
+                        if (until > 0) {
+                            server.playerManager.silence(p, until);
+                        } else {
+                            server.playerManager.unsilence(p);
+                        }
+                    } else if (until > 0 && !p.isBot()) {
+                        p.sendPacket(new UserSilencedPacket(userId));
+                    }
+                }
+            }
+            case "beatmap_status" -> logger.debug("Received beatmap_status event md5={} set_id={}",
+                    event.path("md5").asText(""), event.path("set_id").asLong(0));
+            default -> {
+            }
+        }
+    }
+
+    public static void publishBeatmapStatus(String md5, long setId) {
+        publish(encodeBeatmapStatus(md5, setId));
+    }
+
+    public static void publishUserRestrict(int userId) {
+        publish(encodeUserRestrict(userId));
+    }
+
+    public static void publishUserSilence(int userId, int until) {
+        publish(encodeUserSilence(userId, until));
+    }
+
+    public static void publishServerAlert(String message) {
+        publish(encodeServerAlert(message));
+    }
+
+    public static void publishChatMessage(String channel, int userId, String username, String message) {
+        if (!PUBLIC_CHANNELS.contains(channel)) {
+            return;
+        }
+        publish(encodeChatMessage(channel, userId, username, message));
+    }
+
+    private static void publish(String payload) {
+        try {
+            Redis.getClient().publish(CHANNEL, payload);
+        } catch (Exception e) {
+            logger.warn("Could not publish cross-server event: {}", e.getMessage());
+        }
+    }
+
+    public static String encodeBeatmapStatus(String md5, long setId) {
+        ObjectNode node = MAPPER.createObjectNode();
+        node.put("type", "beatmap_status");
+        node.put("md5", md5 == null ? "" : md5);
+        node.put("set_id", setId);
+        return node.toString();
+    }
+
+    public static String encodeUserRestrict(int userId) {
+        ObjectNode node = MAPPER.createObjectNode();
+        node.put("type", "user_restrict");
+        node.put("user_id", userId);
+        return node.toString();
+    }
+
+    public static String encodeUserSilence(int userId, int until) {
+        ObjectNode node = MAPPER.createObjectNode();
+        node.put("type", "user_silence");
+        node.put("user_id", userId);
+        node.put("until", until);
+        return node.toString();
+    }
+
+    public static String encodeServerAlert(String message) {
+        ObjectNode node = MAPPER.createObjectNode();
+        node.put("type", "server_alert");
+        node.put("message", message == null ? "" : message);
+        return node.toString();
+    }
+
+    public static String encodeChatMessage(String channel, int userId, String username, String message) {
+        ObjectNode node = MAPPER.createObjectNode();
+        node.put("type", "chat_message");
+        node.put("source", SOURCE);
+        node.put("channel", channel);
+        node.put("user_id", userId);
+        node.put("username", username == null ? "" : username);
+        node.put("message", message == null ? "" : message);
+        return node.toString();
+    }
+
+    public static JsonNode parseEvent(String json) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            return MAPPER.readTree(json);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+}

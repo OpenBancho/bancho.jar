@@ -44,6 +44,7 @@ public class Match {
     Set<Player> players = ConcurrentHashMap.newKeySet();
     Set<Player> referees = ConcurrentHashMap.newKeySet();
     ScheduledFuture<?> loadTimeoutTask;
+    ScheduledFuture<?> startTimerTask;
 
     public String toString() {
         return String.format("<%s> (%d)", roomName, matchId);

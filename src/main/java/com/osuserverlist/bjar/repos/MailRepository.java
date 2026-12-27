@@ -1,6 +1,10 @@
 package com.osuserverlist.bjar.repos;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import io.ebean.DB;
+import io.ebean.SqlRow;
 
 /**
  * Offline messages.
@@ -11,6 +15,38 @@ import io.ebean.DB;
  * SQL sidesteps that without touching the schema or the global Ebean config.</p>
  */
 public final class MailRepository {
+
+    public record UnreadMail(int id, int fromId, String senderName, String message) {
+    }
+
+    public static void create(int fromId, int toId, String message) {
+        DB.sqlUpdate(
+                "INSERT INTO `mail` (`from_id`, `to_id`, `msg`, `time`, `read`) VALUES (:fromId, :toId, :msg, :time, 0)")
+                .setParameter("fromId", fromId)
+                .setParameter("toId", toId)
+                .setParameter("msg", message)
+                .setParameter("time", (int) (System.currentTimeMillis() / 1000L))
+                .execute();
+    }
+
+    public static List<UnreadMail> findUnreadFor(int recipientId) {
+        List<SqlRow> rows = DB.sqlQuery(
+                "SELECT m.`id`, m.`from_id`, COALESCE(u.`name`, 'Unknown') AS sender_name, m.`msg` "
+                        + "FROM `mail` m LEFT JOIN `users` u ON u.`id` = m.`from_id` "
+                        + "WHERE m.`to_id` = :recipient AND m.`read` = 0 ORDER BY m.`id` ASC")
+                .setParameter("recipient", recipientId)
+                .findList();
+
+        List<UnreadMail> result = new ArrayList<>(rows.size());
+        for (SqlRow row : rows) {
+            result.add(new UnreadMail(
+                    row.getInteger("id"),
+                    row.getInteger("from_id"),
+                    row.getString("sender_name"),
+                    row.getString("msg")));
+        }
+        return result;
+    }
 
     /**
      * Marks the conversation with one sender as read.

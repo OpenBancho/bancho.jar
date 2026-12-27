@@ -15,6 +15,14 @@ import io.ebean.SqlRow;
 
 public final class ScoreRepository {
 
+    private static boolean isPpRankedMode(int mode) {
+        return mode >= 4;
+    }
+
+    private static String leaderboardOrder(int mode) {
+        return isPpRankedMode(mode) ? "pp desc, score desc" : "score desc";
+    }
+
     public static ScoreEntity getBestScore(UserEntity user, String beatmapMd5, int mode) {
         return DB.find(ScoreEntity.class)
                 .where()
@@ -22,7 +30,7 @@ public final class ScoreRepository {
                 .eq("mapMd5", beatmapMd5)
                 .eq("mode", mode)
                 .eq("status", 2)
-                .orderBy("score desc")
+                .orderBy(leaderboardOrder(mode))
                 .setMaxRows(1)
                 .findOne();
     }
@@ -34,12 +42,40 @@ public final class ScoreRepository {
                 .eq("mapMd5", beatmapMd5)
                 .eq("mode", mode)
                 .eq("status", 2)
-                .orderBy("score desc")
+                .orderBy(leaderboardOrder(mode))
                 .setMaxRows(1)
                 .findOne();
     }
 
     public static int getRank(String beatmapMd5, int mode, long score) {
+        return getRank(beatmapMd5, mode, score, 0.0);
+    }
+
+    public static int getRank(String beatmapMd5, int mode, long score, double pp) {
+        if (isPpRankedMode(mode)) {
+            SqlRow row = DB.sqlQuery("""
+                    SELECT COUNT(*) + 1 AS osu_rank
+                    FROM (
+                        SELECT s.pp, s.score,
+                               ROW_NUMBER() OVER (PARTITION BY s.userid ORDER BY s.pp DESC, s.score DESC) AS rn
+                        FROM scores s
+                        JOIN users u ON u.id = s.userid
+                        WHERE s.map_md5 = :md5
+                          AND s.mode = :mode
+                          AND s.status = 2
+                          AND (u.priv & 1) > 0
+                    ) best_scores
+                    WHERE rn = 1
+                      AND (pp > :pp OR (pp = :pp AND score > :score))
+                    """)
+                    .setParameter("md5", beatmapMd5)
+                    .setParameter("mode", mode)
+                    .setParameter("pp", pp)
+                    .setParameter("score", score)
+                    .findOne();
+
+            return row == null ? 1 : row.getInteger("osu_rank");
+        }
 
         SqlRow row = DB.sqlQuery("""
                 SELECT COUNT(*) + 1 AS osu_rank
@@ -67,6 +103,40 @@ public final class ScoreRepository {
             int mode,
             UserEntity user,
             long score) {
+        return getPreviousRank(beatmapMd5, mode, user, score, 0.0);
+    }
+
+    public static int getPreviousRank(String beatmapMd5,
+            int mode,
+            UserEntity user,
+            long score,
+            double pp) {
+        if (isPpRankedMode(mode)) {
+            SqlRow row = DB.sqlQuery("""
+                    SELECT COUNT(*) + 1 AS osu_rank
+                    FROM (
+                        SELECT s.pp, s.score,
+                               ROW_NUMBER() OVER (PARTITION BY s.userid ORDER BY s.pp DESC, s.score DESC) AS rn
+                        FROM scores s
+                        JOIN users u ON u.id = s.userid
+                        WHERE s.map_md5 = :md5
+                          AND s.mode = :mode
+                          AND s.userid <> :userId
+                          AND s.status = 2
+                          AND (u.priv & 1) > 0
+                    ) best_scores
+                    WHERE rn = 1
+                      AND (pp > :pp OR (pp = :pp AND score > :score))
+                    """)
+                    .setParameter("md5", beatmapMd5)
+                    .setParameter("mode", mode)
+                    .setParameter("userId", user.getId())
+                    .setParameter("pp", pp)
+                    .setParameter("score", score)
+                    .findOne();
+
+            return row == null ? 1 : row.getInteger("osu_rank");
+        }
 
         SqlRow row = DB.sqlQuery("""
                 SELECT COUNT(*) + 1 AS osu_rank
@@ -124,7 +194,7 @@ public final class ScoreRepository {
                 .eq("status", 2)
                 // A restricted account is on no leaderboard the game asks for.
                 .raw("user.privileges & 3 = 3")
-                .orderBy("score desc, user.name")
+                .orderBy(leaderboardOrder(mode) + ", user.name")
                 .setMaxRows(100)
                 .findList();
     }
@@ -133,17 +203,34 @@ public final class ScoreRepository {
             int mode,
             int mods) {
 
-        return DB.find(ScoreEntity.class)
-                .fetch("user")
-                .where()
-                .eq("mapMd5", md5)
-                .eq("mode", mode)
-                .eq("mods", mods)
-                .eq("status", 2)
-                // A restricted account is on no leaderboard the game asks for.
-                .raw("user.privileges & 3 = 3")
-                .orderBy("score desc, user.name")
-                .setMaxRows(100)
+        String orderSql = isPpRankedMode(mode) ? "s.pp DESC, s.score DESC" : "s.score DESC";
+        String outerOrderSql = isPpRankedMode(mode) ? "pp DESC, score DESC" : "score DESC";
+        String sql = """
+                SELECT s.*
+                FROM (
+                    SELECT s.*,
+                           ROW_NUMBER() OVER (PARTITION BY s.userid ORDER BY %s) AS rn
+                    FROM scores s
+                    WHERE s.map_md5 = :md5
+                      AND s.mode = :mode
+                      AND s.mods = :mods
+                      AND s.status IN (1, 2)
+                      AND EXISTS (
+                            SELECT 1
+                            FROM users u
+                            WHERE u.id = s.userid
+                              AND (u.priv & 3) = 3
+                      )
+                ) s
+                WHERE rn = 1
+                ORDER BY %s
+                LIMIT 100
+                """.formatted(orderSql, outerOrderSql);
+
+        return DB.findNative(ScoreEntity.class, sql)
+                .setParameter("md5", md5)
+                .setParameter("mode", mode)
+                .setParameter("mods", mods)
                 .findList();
     }
 
@@ -160,7 +247,7 @@ public final class ScoreRepository {
                 // A restricted account is on no leaderboard the game asks for.
                 .raw("user.privileges & 3 = 3")
                 .eq("user.country", country)
-                .orderBy("score desc, user.name")
+                .orderBy(leaderboardOrder(mode) + ", user.name")
                 .setMaxRows(100)
                 .findList();
     }
@@ -169,11 +256,13 @@ public final class ScoreRepository {
             int mode,
             int userId) {
 
+        String orderSql = isPpRankedMode(mode) ? "s.pp DESC, s.score DESC" : "s.score DESC";
+        String outerOrderSql = isPpRankedMode(mode) ? "pp DESC, score DESC" : "score DESC";
         String sql = """
                 SELECT s.*
                 FROM (
                     SELECT s.*,
-                           ROW_NUMBER() OVER (PARTITION BY s.userid ORDER BY s.score DESC) rn
+                           ROW_NUMBER() OVER (PARTITION BY s.userid ORDER BY %s) rn
                     FROM scores s
                     WHERE s.map_md5 = :md5
                       AND s.mode = :mode
@@ -195,9 +284,9 @@ public final class ScoreRepository {
                       )
                 ) s
                 WHERE rn = 1
-                ORDER BY score DESC
+                ORDER BY %s
                 LIMIT 100
-                """;
+                """.formatted(orderSql, outerOrderSql);
 
         return DB.findNative(ScoreEntity.class, sql)
                 .setParameter("md5", md5)
@@ -230,7 +319,8 @@ public final class ScoreRepository {
 
     public static double calculateWeightedPp(long userId, int mode) {
         SqlRow row = DB.sqlQuery("""
-                SELECT SUM(pp * POW(0.95, rn - 1)) AS weighted_pp
+                SELECT SUM(pp * POW(0.95, rn - 1)) AS weighted_pp,
+                       COUNT(*) AS map_count
                 FROM (
                     SELECT pp,
                            ROW_NUMBER() OVER (ORDER BY pp DESC) AS rn
@@ -255,7 +345,39 @@ public final class ScoreRepository {
         }
 
         Double weightedPp = row.getDouble("weighted_pp");
-        return weightedPp != null ? weightedPp : 0.0;
+        Long mapCount = row.getLong("map_count");
+        double base = weightedPp != null ? weightedPp : 0.0;
+        long count = mapCount != null ? mapCount : 0L;
+        return base + 416.6667 * (1.0 - Math.pow(0.9994, Math.min(count, 25397L)));
+    }
+
+    public static double calculateWeightedAccuracy(long userId, int mode) {
+        SqlRow row = DB.sqlQuery("""
+                SELECT SUM((CASE WHEN acc > 1.0 THEN acc / 100.0 ELSE acc END) * POW(0.95, rn - 1))
+                       / NULLIF(SUM(POW(0.95, rn - 1)), 0) AS weighted_acc
+                FROM (
+                    SELECT s.acc AS acc,
+                           ROW_NUMBER() OVER (ORDER BY s.pp DESC) AS rn
+                    FROM scores s
+                    JOIN maps m ON s.map_md5 = m.md5
+                    WHERE s.userid = :userId
+                      AND s.mode = :mode
+                      AND m.status IN (1, 2)
+                      AND s.status = 2
+                    ORDER BY s.pp DESC
+                    LIMIT 100
+                ) top_scores
+                """)
+                .setParameter("userId", userId)
+                .setParameter("mode", mode)
+                .findOne();
+
+        if (row == null) {
+            return 0.0;
+        }
+
+        Double weightedAcc = row.getDouble("weighted_acc");
+        return weightedAcc != null ? weightedAcc : 0.0;
     }
 
     /** A single {@code (user, mode)} pair holding a score on some beatmap. */

@@ -43,11 +43,13 @@ import com.osuserverlist.bjar.packets.server.UserServerPackets.UserPresencePacke
 import com.osuserverlist.bjar.packets.server.UserServerPackets.UserStatsPacket;
 import com.osuserverlist.bjar.packets.server.UtilServerPackets.NotificationPacket;
 import com.osuserverlist.bjar.repos.IngameLoginRepository;
+import com.osuserverlist.bjar.repos.MailRepository;
 import com.osuserverlist.bjar.repos.RelationshipRepository;
 import com.osuserverlist.bjar.repos.StatsRepository;
 import com.osuserverlist.bjar.repos.UserRepository;
 import com.osuserverlist.bjar.plugin.OnlinePlayer;
 
+import io.ebean.DB;
 import io.javalin.http.Context;
 import io.javalin.http.HttpStatus;
 
@@ -65,7 +67,7 @@ public class LoginHandler {
             If you believe this is a mistake, or have waited a period
             greater than 3 months, you may appeal via discord.""";
 
-    private static final int[] STATS_MODES = { 0, 1, 2, 3, 4, 5, 6, 8 };
+    private static final int[] STATS_MODES = { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
 
     private static final int LOGIN_FAILED = -1;
 
@@ -282,6 +284,7 @@ public class LoginHandler {
 
         player.setSilenceEnd(userEntity.getSilenceEnd());
         player.setDonorEnd(userEntity.getDonorEnd());
+        player.setRestricted(!Privileges.hasAny(player.getServerPrivileges(), Privileges.UNRESTRICTED));
 
         int clientPrivs = Privileges.addPrivilege(userEntity.getPrivileges(), Privileges.SUPPORTER);
         player.setClientPrivileges(Privileges.toClientPrivileges(clientPrivs));
@@ -335,13 +338,61 @@ public class LoginHandler {
             String versionStream = player.getOsuVersion() != null
                     ? player.getOsuVersion().getStream().name().toLowerCase() : "unknown";
             IngameLoginRepository.log(userEntity, loginResponse.getIp(), versionDate, versionStream);
+            saveClientHashes(userEntity.getId(), loginResponse);
 
             player.getFriends().addAll(RelationshipRepository.getFriendUsers(player.getEntity()).stream().map(UserEntity::getId).toList());
             player.getBlocks().addAll(RelationshipRepository.getBlockedUsers(player.getEntity()).stream().map(UserEntity::getId).toList());
             player.sendPacket(new FriendsListPacket(player.getFriends().stream().map(Integer::intValue).toList()));
 
+            deliverOfflineMail(player);
+
             server.achievementManager.loadForPlayer(player);
         });
+    }
+
+    private static void saveClientHashes(int userId, LoginResponse loginResponse) {
+        try {
+            DB.sqlUpdate("""
+                    INSERT INTO `client_hashes`
+                        (`userid`, `osupath`, `adapters`, `uninstall_id`, `disk_serial`, `latest_time`, `occurrences`)
+                    VALUES
+                        (:uid, :osupath, :adapters, :uninstall, :disk, NOW(), 1)
+                    ON DUPLICATE KEY UPDATE
+                        `latest_time` = NOW(),
+                        `occurrences` = `occurrences` + 1
+                    """)
+                    .setParameter("uid", userId)
+                    .setParameter("osupath", trunc32(loginResponse.getExecuteableNameHash()))
+                    .setParameter("adapters", trunc32(loginResponse.getNetworkInterfacesHash()))
+                    .setParameter("uninstall", trunc32(loginResponse.getRegistryKeyHash()))
+                    .setParameter("disk", trunc32(loginResponse.getDiskDriveHash()))
+                    .execute();
+        } catch (Exception e) {
+            logger.warn("Could not persist client hashes for user <{}>: {}", userId, e.getMessage());
+        }
+    }
+
+    private static String trunc32(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.length() > 32 ? value.substring(0, 32) : value;
+    }
+
+    private static void deliverOfflineMail(Player player) {
+        try {
+            List<MailRepository.UnreadMail> unread = MailRepository.findUnreadFor(player.getId());
+            if (unread.isEmpty()) {
+                return;
+            }
+            for (MailRepository.UnreadMail mail : unread) {
+                player.sendPacket(new SendMessagePacket(
+                        mail.senderName(), mail.message(), player.getUsername(), mail.fromId()));
+            }
+            MailRepository.markAllAsRead(player.getId());
+        } catch (Exception e) {
+            logger.warn("Could not deliver offline mail for user <{}>: {}", player.getId(), e.getMessage());
+        }
     }
 
     private void loadPlayerStats(Player player) {
@@ -351,6 +402,9 @@ public class LoginHandler {
 
         for (StatsEntity stats : statsList) {
             int mode = stats.getId().getMode();
+            if (mode < 0 || mode >= player.getModeStats().length) {
+                continue;
+            }
             ModeStats modeStats = ModeStats.fromEntity(stats, mode, player);
             player.getModeStats()[mode] = modeStats;
             statsFound[mode] = true;
@@ -400,9 +454,8 @@ public class LoginHandler {
             toNotify.add(p);
         });
 
-        // Tournament clients are invisible auxiliary sessions; don't announce
-        // them to everyone else as a newly connected user.
-        if (player.isTourneyClient() || toNotify.isEmpty()) {
+        // Tournament clients and restricted players are not announced to others.
+        if (player.isTourneyClient() || player.isRestricted() || toNotify.isEmpty()) {
             return;
         }
 

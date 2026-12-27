@@ -87,6 +87,15 @@ public class MultiplayerServerPackets {
     public static class MatchCompletePacket implements ServerPacket {
     }
 
+    @Value
+    public static class MatchAbortPacket implements ServerPacket {
+    }
+
+    @Value
+    public static class MatchChangePasswordPacket implements ServerPacket {
+        private String password;
+    }
+
     @PacketHandler(NewMatchPacket.class)
     public static final class NewMatchHandler implements ServerPacketHandler<NewMatchPacket> {
         @Override
@@ -221,6 +230,25 @@ public class MultiplayerServerPackets {
         @Override
         public void write(MatchCompletePacket packet, BanchoPacketWriter writer, Player player) {
             writer.startPacket(ServerPackets.MATCH_COMPLETE);
+            writer.endPacket();
+        }
+    }
+
+    @PacketHandler(MatchAbortPacket.class)
+    public static final class MatchAbortHandler implements ServerPacketHandler<MatchAbortPacket> {
+        @Override
+        public void write(MatchAbortPacket packet, BanchoPacketWriter writer, Player player) {
+            writer.startPacket(ServerPackets.MATCH_ABORT);
+            writer.endPacket();
+        }
+    }
+
+    @PacketHandler(MatchChangePasswordPacket.class)
+    public static final class MatchChangePasswordHandler implements ServerPacketHandler<MatchChangePasswordPacket> {
+        @Override
+        public void write(MatchChangePasswordPacket packet, BanchoPacketWriter writer, Player player) {
+            writer.startPacket(ServerPackets.MATCH_CHANGE_PASSWORD);
+            writer.writeString(packet.getPassword());
             writer.endPacket();
         }
     }

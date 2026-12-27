@@ -54,6 +54,7 @@ public class Player {
     private boolean inLobby = false;
     private boolean displayCityLocation = false;
     private boolean friendOnlyDms = false;
+    private String awayMessage = "";
     private int silenceEnd = 0;
     private int donorEnd = 0;
 

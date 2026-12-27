@@ -25,6 +25,7 @@ import com.osuserverlist.bjar.models.essentials.Channel;
 import com.osuserverlist.bjar.models.essentials.Match;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.models.osu.Privileges;
+import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
 import com.osuserverlist.bjar.modules.main.Commands;
 import com.osuserverlist.bjar.modules.main.Cryptography;
 import com.osuserverlist.bjar.modules.packets.ServerPacketEngine.ServerPacket;
@@ -42,6 +43,7 @@ import com.osuserverlist.bjar.packets.server.UserServerPackets.UserPresencePacke
 import com.osuserverlist.bjar.packets.server.UserServerPackets.UserStatsPacket;
 import com.osuserverlist.bjar.packets.server.UtilServerPackets.NotificationPacket;
 import com.osuserverlist.bjar.packets.server.UtilServerPackets.RestartPacket;
+import com.osuserverlist.bjar.repos.MailRepository;
 import com.osuserverlist.bjar.repos.UserRepository;
 
 import java.util.Set;
@@ -432,7 +434,7 @@ public class IrcClient implements Runnable {
             return;
         }
 
-        if (user == null || !checkPassword(user, pendingPass)) {
+        if (user == null) {
             IRC_LIMIT.record(ipKey);
             IRC_LIMIT.record(nickKey);
             logger.warn("Failed IRC login attempt for <{}> from {}", pendingNick, socket.getRemoteSocketAddress());
@@ -441,10 +443,22 @@ public class IrcClient implements Runnable {
             return;
         }
 
-        // The authenticator code cannot be asked for here, so a password alone must not open an account that has 2FA.
-        if (com.osuserverlist.bjar.modules.account.TotpService.enabled(user.getTotpSecret())) {
-            sendNumeric("464", ":Accounts with two factor authentication cannot use IRC.");
-            closeConnection("Two factor accounts cannot use IRC");
+        boolean twoFactor = com.osuserverlist.bjar.modules.account.TotpService.enabled(user.getTotpSecret());
+        boolean authOk = twoFactor
+                ? com.osuserverlist.bjar.handlers.api.me.IrcTokenHandler.matchesToken(pendingPass, user.getIrcToken())
+                : checkPassword(user, pendingPass);
+
+        if (!authOk) {
+            IRC_LIMIT.record(ipKey);
+            IRC_LIMIT.record(nickKey);
+            logger.warn("Failed IRC login attempt for <{}> from {}", pendingNick, socket.getRemoteSocketAddress());
+            if (twoFactor) {
+                sendNumeric("464", ":Accounts with two factor authentication require an IRC token.");
+                closeConnection("IRC token required for two factor account");
+            } else {
+                sendNumeric("464", ":Bad authentication token.");
+                closeConnection("Bad authentication token");
+            }
             return;
         }
 
@@ -719,6 +733,8 @@ public class IrcClient implements Runnable {
         Commands.processNp(player, message);
         Commands.processCommand(player, message, outTarget, channel.getPlayers());
 
+        CrossServerBridge.publishChatMessage(outTarget, player.getId(), player.getUsername(), message);
+
         logger.info("IRC message from {}: <{}> to <{}>", player, message, channel.getName());
     }
 
@@ -730,7 +746,14 @@ public class IrcClient implements Runnable {
                         || IrcServer.ircNick(p.getUsername()).equalsIgnoreCase(target));
 
         if (targetPlayer == null) {
-            sendNumeric("401", target + " :No such nick");
+            UserEntity offlineUser = UserRepository.findByName(targetName);
+            if (offlineUser != null && offlineUser.getId() != player.getId()) {
+                MailRepository.create(player.getId(), offlineUser.getId(), message);
+                sendFromServerNotice(offlineUser.getName()
+                        + " is offline. Your message has been saved and will be delivered when they log in.");
+            } else {
+                sendNumeric("401", target + " :No such nick");
+            }
             return;
         }
 
@@ -741,7 +764,12 @@ public class IrcClient implements Runnable {
             return;
         }
 
-        if (targetPlayer.getBlocks().contains(player.getId())) {
+        boolean senderIsStaff = Privileges.hasAny(player.getServerPrivileges(),
+                Privileges.MODERATOR, Privileges.ADMINISTRATOR, Privileges.DEVELOPER);
+        boolean friendOnlyBlocked = targetPlayer.isFriendOnlyDms()
+                && !targetPlayer.getFriends().contains(player.getId())
+                && !senderIsStaff;
+        if (targetPlayer.getBlocks().contains(player.getId()) || friendOnlyBlocked) {
             sendFromServerNotice(targetPlayer.getUsername()
                     + " is currently blocking private messages from people not on their friends list.");
             return;
@@ -749,6 +777,12 @@ public class IrcClient implements Runnable {
 
         targetPlayer.sendPacket(new SendMessagePacket(player.getUsername(), message,
                 targetPlayer.getUsername(), player.getId()));
+
+        if (targetPlayer.getId() != player.getId()
+                && targetPlayer.getAwayMessage() != null
+                && !targetPlayer.getAwayMessage().isBlank()) {
+            sendFromServerNotice(targetPlayer.getUsername() + " is away: " + targetPlayer.getAwayMessage());
+        }
 
         Commands.processNp(player, message);
         Commands.processCommand(player, message, targetPlayer.getUsername(), Set.of(player));

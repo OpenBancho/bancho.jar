@@ -2,10 +2,10 @@ package com.osuserverlist.bjar.commands;
 
 import java.util.Arrays;
 
-import com.osuserverlist.bjar.Server;
 import com.osuserverlist.bjar.models.database.UserEntity;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.models.osu.Privileges;
+import com.osuserverlist.bjar.modules.admin.AdminActions;
 import com.osuserverlist.bjar.modules.main.Commands.BanchoCommand;
 import com.osuserverlist.bjar.modules.main.Commands.BanchoCommandHandler;
 import com.osuserverlist.bjar.modules.main.Commands.CommandCategory;
@@ -112,66 +112,31 @@ public class ModerationCommands extends BanchoCommandHandler {
             return;
         }
 
-        applyRestriction(session, sender, username, reason, restrict);
-    }
+        UserEntity user = UserRepository.findByName(username);
+        if (user == null) {
+            session.sendAnswer("Player not found: " + username);
+            return;
+        }
 
-    private void applyRestriction(Session session, Player sender, String username, String reason, boolean restrict) {
-        Player targetPlayer = session.server.playerManager.getByUsername(username);
-        int targetId;
-
-        if (targetPlayer != null) {
-            targetId = targetPlayer.getId();
-            setOnlinePlayerRestricted(session.server, targetPlayer, restrict);
-            logger.info("Player {} has been {} by {} for reason: {}", targetPlayer, restrict ? "restricted" : "unrestricted", sender, reason);
-        } else {
-            UserEntity user = UserRepository.findByName(username);
-
-            if (user == null) {
-                session.sendAnswer("Player not found: " + username);
-                return;
-            }
-
-            targetId = user.getId();
-            setOfflineUserRestricted(user, restrict);
-            logger.info("Player {} has been {} by {} for reason: {}", user, restrict ? "restricted" : "unrestricted", sender, reason);
+        int targetId = user.getId();
+        boolean ok = restrict
+                ? AdminActions.restrict(sender.getId(), targetId, reason)
+                : AdminActions.unrestrict(sender.getId(), targetId, reason);
+        if (!ok) {
+            session.sendAnswer("Player not found: " + username);
+            return;
         }
 
         session.sendAnswer(restrict
                 ? "Successfully restricted " + username + " for: " + reason
                 : "Successfully unrestricted " + username + " for: " + reason);
 
-        // A plugin may have something to add, such as an anti-cheat that still refuses the player's scores.
         if (!restrict) {
             String notice = session.server.plugins.unrestrictNotice(targetId, username);
             if (notice != null) {
                 session.sendAnswer(notice);
             }
         }
-    }
-
-    private void setOnlinePlayerRestricted(Server server, Player targetPlayer, boolean restrict) {
-        int updatedPrivileges = restrict
-                ? targetPlayer.getServerPrivileges() & ~Privileges.UNRESTRICTED.getValue()
-                : targetPlayer.getServerPrivileges() | Privileges.UNRESTRICTED.getValue();
-
-        UserEntity userEntity = targetPlayer.getEntity();
-        userEntity.setPrivileges(updatedPrivileges);
-        UserRepository.save(userEntity);
-
-        if (restrict) {
-            server.playerManager.restrict(targetPlayer);
-        } else {
-            server.playerManager.unrestrict(targetPlayer);
-        }
-    }
-
-    private void setOfflineUserRestricted(UserEntity user, boolean restrict)  {
-        int updatedPrivileges = restrict
-                ? user.getPrivileges() & ~Privileges.UNRESTRICTED.getValue()
-                : user.getPrivileges() | Privileges.UNRESTRICTED.getValue();
-
-        user.setPrivileges(updatedPrivileges);
-        UserRepository.save(user);
     }
 
     private void handleSilence(Player sender, Session session, String[] args, boolean silence) {
@@ -203,57 +168,18 @@ public class ModerationCommands extends BanchoCommandHandler {
             return;
         }
 
-        int silenceEnd = silence ? (int) ((System.currentTimeMillis() / 1000L) + durationSeconds) : 0;
-
-        applySilence(session, sender, username, reason, silence, durationSeconds, silenceEnd);
-
-    }
-
-    private void applySilence(Session session, Player sender, String username, String reason, boolean silence, int durationSeconds, int silenceEnd) {
-        Player targetPlayer = session.server.playerManager.getByUsername(username);
-
-        if (targetPlayer != null) {
-            setOnlinePlayerSilenced(session.server, targetPlayer, silence, silenceEnd);
-            logSilenceAction(targetPlayer.toString(), sender.toString(), reason, silence, durationSeconds);
-        } else {
-            UserEntity user = UserRepository.findByName(username);
-
-            if (user == null) {
-                session.sendAnswer("Player not found: " + username);
-                return;
-            }
-
-            setOfflineUserSilenced(user, silenceEnd);
-            logSilenceAction(user.toString(), sender.toString(), reason, silence, durationSeconds);
+        UserEntity user = UserRepository.findByName(username);
+        if (user == null) {
+            session.sendAnswer("Player not found: " + username);
+            return;
         }
 
-        session.sendAnswer(silence
-                ? "Successfully silenced " + username + " for " + Validation.formatDuration(durationSeconds) + ": " + reason
-                : "Successfully unsilenced " + username + " for: " + reason);
-    }
-
-    private void setOnlinePlayerSilenced(Server server, Player targetPlayer, boolean silence, int silenceEnd) {
-        UserEntity userEntity = targetPlayer.getEntity();
-        userEntity.setSilenceEnd(silenceEnd);
-        UserRepository.save(userEntity);
-
         if (silence) {
-            server.playerManager.silence(targetPlayer, silenceEnd);
+            AdminActions.silence(sender.getId(), user.getId(), durationSeconds, reason);
+            session.sendAnswer("Successfully silenced " + username + " for " + Validation.formatDuration(durationSeconds) + ": " + reason);
         } else {
-            server.playerManager.unsilence(targetPlayer);
-        }
-    }
-
-    private void setOfflineUserSilenced(UserEntity user, int silenceEnd) {
-        user.setSilenceEnd(silenceEnd);
-        UserRepository.save(user);
-    }
-
-    private void logSilenceAction(String target, String sender, String reason, boolean silence, int durationSeconds) {
-        if (silence) {
-            logger.info("Player {} has been silenced by {} for {}s. Reason: {}", target, sender, durationSeconds, reason);
-        } else {
-            logger.info("Player {} has been unsilenced by {} for reason: {}", target, sender, reason);
+            AdminActions.unsilence(sender.getId(), user.getId(), reason);
+            session.sendAnswer("Successfully unsilenced " + username + " for: " + reason);
         }
     }
 }

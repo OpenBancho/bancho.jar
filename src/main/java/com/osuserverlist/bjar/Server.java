@@ -13,6 +13,7 @@ import com.osuserverlist.bjar.models.engine.ProductionLevel;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.modules.admin.ServerSettings;
 import com.osuserverlist.bjar.modules.calculations.Performance;
+import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
 import com.osuserverlist.bjar.modules.irc.IrcGateway;
 import com.osuserverlist.bjar.modules.irc.IrcServer;
 import com.osuserverlist.bjar.modules.main.Application.BuildInfo;
@@ -101,6 +102,7 @@ public class Server {
         plugins.scheduleJobs(executor);
 
         updateIrc();
+        CrossServerBridge.start(this);
     }
 
     /** Starts or stops the IRC gateway when that is not what it is doing already. */
@@ -108,6 +110,8 @@ public class Server {
         if (enviromentConfig.isIrcEnabled() == (ircServer != null)) {
             return;
         }
+        CrossServerBridge.stop();
+
         if (ircServer != null) {
             IrcGateway.setServer(null);
             ircServer.stop();
@@ -130,6 +134,8 @@ public class Server {
         playerManager.getAllSessions().forEach(player -> {
             player.sendPacket(new RestartPacket(10000));
         });
+
+        CrossServerBridge.stop();
 
         if (ircServer != null) {
             ircServer.stop(); // Disconnect IRC clients and close the listener

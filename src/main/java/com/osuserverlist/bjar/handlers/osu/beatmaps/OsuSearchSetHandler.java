@@ -51,10 +51,19 @@ public class OsuSearchSetHandler implements Handler {
 
         if (setId != null) {
             beatmap = BeatmapRepository.findFirstBySetId(setId);
+            if (beatmap == null && server.osuAPIHandler != null) {
+                beatmap = server.osuAPIHandler.getBeatmapBySetId(setId);
+            }
         } else if (bmId != null) {
             beatmap = BeatmapRepository.findById(bmId);
+            if (beatmap == null && server.osuAPIHandler != null) {
+                beatmap = server.osuAPIHandler.getBeatmapById(bmId);
+            }
         } else if (checksum != null) {
             beatmap = BeatmapRepository.findByMd5(checksum);
+            if (beatmap == null && server.osuAPIHandler != null) {
+                beatmap = server.osuAPIHandler.getBeatmapByHash(checksum);
+            }
         } else {
             ctx.result("");
             return;

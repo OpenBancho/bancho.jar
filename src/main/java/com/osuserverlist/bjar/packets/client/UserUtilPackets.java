@@ -1,5 +1,7 @@
 package com.osuserverlist.bjar.packets.client;
 
+import java.io.IOException;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -63,6 +65,22 @@ public class UserUtilPackets {
             RelationshipRepository.removeFriend(userEntity, userTargetEntity);
         });
 
+        return true;
+    }
+
+    @ClientPacket(ClientPackets.TOGGLE_BLOCK_NON_FRIEND_DMS)
+    public boolean toggleBlockNonFriendDms(BanchoPacket packet, BanchoPacketReader reader, Player player) {
+        player.setFriendOnlyDms(reader.readInt() != 0);
+        return true;
+    }
+
+    @ClientPacket(ClientPackets.SET_AWAY_MESSAGE)
+    public boolean setAwayMessage(BanchoPacket packet, BanchoPacketReader reader, Player player) throws IOException {
+        reader.readString(); // senderName
+        String message = reader.readString();
+        reader.readString(); // target
+        reader.readInt();    // senderId
+        player.setAwayMessage(message == null ? "" : message.trim());
         return true;
     }
 

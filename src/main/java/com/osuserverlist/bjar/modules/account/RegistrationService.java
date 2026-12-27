@@ -60,7 +60,7 @@ public final class RegistrationService {
     private static final int FIRST_REAL_USER_ID = 3;
 
     /** Every mode a player can have stats in, including the relax/autopilot ones. */
-    private static final int[] GAME_MODES_TO_SEED = { 0, 1, 2, 3, 4, 5, 6, 8 };
+    public static final int[] GAME_MODES_TO_SEED = { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
 
     private static final int BCRYPT_COST = 11;
 

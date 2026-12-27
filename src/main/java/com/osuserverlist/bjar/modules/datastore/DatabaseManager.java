@@ -54,6 +54,8 @@ public class DatabaseManager {
 
         ensureClanSchema();
         ensureSettingsSchema();
+        ensureScoresSchema();
+        ensureWave2Schema();
     }
 
     /** Adds what databases made before the clan pages lack. Fresh ones have it from sql/base.sql. */
@@ -77,6 +79,36 @@ public class DatabaseManager {
                     + " `value` mediumtext NOT NULL, PRIMARY KEY (`name`)) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4");
         } catch (SQLException e) {
             logger.error("The table for the server settings could not be created, they cannot be saved", e);
+        }
+    }
+
+    /** Adds lazer mod storage on existing databases. Fresh installs get it from sql/base.sql. */
+    private void ensureScoresSchema() {
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            addColumn(connection, statement, "scores", "lazer_mods", "text DEFAULT NULL");
+        } catch (SQLException e) {
+            logger.error("The scores table could not be brought up to date", e);
+        }
+    }
+
+    /** Adds Wave 2 columns/tables on existing databases. Fresh installs get them from sql/base.sql. */
+    private void ensureWave2Schema() {
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            addColumn(connection, statement, "user_achievements", "achieved_at",
+                    "timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP");
+            addColumn(connection, statement, "users", "irc_token", "varchar(128) DEFAULT NULL");
+            statement.executeUpdate("CREATE TABLE IF NOT EXISTS `user_2fa_backup_codes` ("
+                    + "`id` int NOT NULL AUTO_INCREMENT, `user_id` int NOT NULL, `code_hash` varchar(64) NOT NULL,"
+                    + " `used_at` int NOT NULL DEFAULT '0', PRIMARY KEY (`id`),"
+                    + " KEY `idx_2fa_backup_user` (`user_id`)) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4");
+            statement.executeUpdate("CREATE TABLE IF NOT EXISTS `appeals` ("
+                    + "`id` int NOT NULL AUTO_INCREMENT, `user_id` int NOT NULL, `reason` text NOT NULL,"
+                    + " `status` varchar(16) NOT NULL DEFAULT 'open', `staff_id` int NOT NULL DEFAULT '0',"
+                    + " `staff_note` varchar(512) NOT NULL DEFAULT '', `created_at` int NOT NULL,"
+                    + " `updated_at` int NOT NULL, PRIMARY KEY (`id`), KEY `idx_appeals_user` (`user_id`),"
+                    + " KEY `idx_appeals_status` (`status`)) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4");
+        } catch (SQLException e) {
+            logger.error("Wave 2 tables/columns could not be brought up to date", e);
         }
     }
 

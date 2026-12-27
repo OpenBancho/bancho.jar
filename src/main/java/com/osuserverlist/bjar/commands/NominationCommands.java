@@ -126,9 +126,15 @@ public class NominationCommands extends BanchoCommandHandler {
             return;
         }
 
-        MapRequestRepository.closeRequest(
-                requests.get(index).getMapId(),
-                sender.getId());
+        long mapId = requests.get(index).getMapId();
+        if (action.equals("approve")) {
+            if (!AdminActions.rankBeatmap(sender.getId(), mapId, RankType.RANK.getValue(), true)) {
+                session.sendAnswer("Beatmap not found for request #" + index + ".");
+                return;
+            }
+        }
+
+        MapRequestRepository.closeRequest(mapId, sender.getId());
 
         session.sendAnswer((action.equals("approve") ? "Approved" : "Denied")
                 + " request #" + index + ".");

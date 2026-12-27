@@ -111,6 +111,15 @@ public class PlayerScoresAPIHandler implements Handler {
             }
         }
 
+        Boolean lazer = ApiPagination.parseBoolFlag(ctx.queryParam("lazer"));
+        if (lazer != null) {
+            if (lazer) {
+                where.gt("lazerScore", 0L);
+            } else {
+                where.eq("lazerScore", 0L);
+            }
+        }
+
         PagedList<ScoreEntity> paged = where
                 .orderBy(orderBy)
                 .setFirstRow(offset)

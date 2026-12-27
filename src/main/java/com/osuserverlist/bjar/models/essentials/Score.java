@@ -42,10 +42,11 @@ public class Score {
     private double pp = 0.0;
     private double accuracy = 0.0;
     private String checksum = "";
+    private long lazerScore = 0L;
 
     public static Score fromEntity(ScoreEntity scoreEntity, BeatmapEntity beatmap) {
         Score s = new Score();
-        s.setId(scoreEntity.getId().intValue());
+        s.setId(scoreEntity.getId());
         s.setPlayerId(scoreEntity.getUser().getId());
         s.setN300(scoreEntity.getN300());
         s.setN100(scoreEntity.getN100());
@@ -63,7 +64,9 @@ public class Score {
         s.setMods(scoreEntity.getMods());
         s.setMapMd5(beatmap.getMd5());
         s.setUsername(scoreEntity.getUser().getName());
+        s.setPp(scoreEntity.getPp() != null ? scoreEntity.getPp() : 0.0);
         s.setAccuracy(scoreEntity.getAcc());
+        s.setLazerScore(scoreEntity.getLazerScore() != null ? scoreEntity.getLazerScore() : 0L);
 
         return s;
     }
@@ -109,9 +112,9 @@ public class Score {
     }
 
     public static String buildScoreWebString(Score s, long scoreId, int submitted) {
-        return "\n" + s.getId() + "|" + s.getUsername() + "|" + s.getScore() + "|" + s.getMax_combo() + "|"
+        return "\n" + scoreId + "|" + s.getUsername() + "|" + s.getScore() + "|" + s.getMax_combo() + "|"
                 + s.getN50() + "|" + s.getN100() + "|" + s.getN300() + "|" + s.getNmiss() + "|" + s.getNkatu() + "|"
                 + s.getNgeki() + "|" + (s.isPerfect() ? 1 : 0) + "|" + s.getMods() + "|" + s.getPlayerId() + "|"
-                + s.getRank() + "|" + s.getPlaytime() + "|" + 1;
+                + s.getRank() + "|" + (s.getPlaytime() / 1000) + "|" + submitted;
     }
 }

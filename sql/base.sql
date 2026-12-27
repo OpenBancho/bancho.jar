@@ -213,6 +213,7 @@ CREATE TABLE
 		`map_md5` char(32) NOT NULL,
 		`score` int NOT NULL,
 		`lazer_score` bigint NOT NULL DEFAULT '0',
+		`lazer_mods` text DEFAULT NULL,
 		`pp` float (9, 3) NOT NULL,
 		`acc` float (6, 3) NOT NULL,
 		`max_combo` int NOT NULL,
@@ -326,7 +327,8 @@ CREATE TABLE
 			`userpage_content` varchar(2048) CHARACTER
 		SET
 			utf8mb3 COLLATE utf8mb3_general_ci DEFAULT NULL,
-			`api_key` char(36) DEFAULT NULL
+			`api_key` char(36) DEFAULT NULL,
+			`irc_token` varchar(128) DEFAULT NULL
 	) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
 
 CREATE TABLE
@@ -375,7 +377,34 @@ CREATE TABLE IF NOT EXISTS `bss_mapsets` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 CREATE TABLE
-	`user_achievements` (`userid` int NOT NULL, `achid` int NOT NULL) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
+	`user_achievements` (
+		`userid` int NOT NULL,
+		`achid` int NOT NULL,
+		`achieved_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP
+	) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `user_2fa_backup_codes` (
+	`id` int NOT NULL AUTO_INCREMENT,
+	`user_id` int NOT NULL,
+	`code_hash` varchar(64) NOT NULL,
+	`used_at` int NOT NULL DEFAULT '0',
+	PRIMARY KEY (`id`),
+	KEY `idx_2fa_backup_user` (`user_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `appeals` (
+	`id` int NOT NULL AUTO_INCREMENT,
+	`user_id` int NOT NULL,
+	`reason` text NOT NULL,
+	`status` varchar(16) NOT NULL DEFAULT 'open',
+	`staff_id` int NOT NULL DEFAULT '0',
+	`staff_note` varchar(512) NOT NULL DEFAULT '',
+	`created_at` int NOT NULL,
+	`updated_at` int NOT NULL,
+	PRIMARY KEY (`id`),
+	KEY `idx_appeals_user` (`user_id`),
+	KEY `idx_appeals_status` (`status`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS `player_groups` (
 	`id` int NOT NULL AUTO_INCREMENT,

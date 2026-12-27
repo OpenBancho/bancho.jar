@@ -112,13 +112,19 @@ public class Performance {
                 scoreInfo.setCountGood(s.getNkatu());
 
                 for (String mod : Mods.convertMods(s.getMods())) {
+                    if ("SV2".equals(mod) || "RX".equals(mod) || "AP".equals(mod)) {
+                        continue;
+                    }
                     try (Mod m = Mod.create(mod)) {
                         mods.add(m);
                     }
                 }
 
-                try (Mod classic = Mod.create("CL")) {
-                    mods.add(classic);
+                // Only force Classic for stable scores; lazer scores keep their own rules.
+                if (s.getLazerScore() <= 0) {
+                    try (Mod classic = Mod.create("CL")) {
+                        mods.add(classic);
+                    }
                 }
 
                 DifficultyAttributes difficultyAttributes = diffCalculator.calculate(mods);
@@ -127,6 +133,11 @@ public class Performance {
 
                 return attributes.getTotal();
             } catch (Exception e) {
+                if (Mods.hasMod(s.getMods(), Mods.ScoreV2)
+                        || Mods.hasMod(s.getMods(), Mods.Relax)
+                        || Mods.hasMod(s.getMods(), Mods.Relax2)) {
+                    return 0.0;
+                }
                 throw new RuntimeException("Failed to calculate native PP", e);
             }
         }

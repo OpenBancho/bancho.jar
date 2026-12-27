@@ -82,4 +82,8 @@ public class ScoreEntity {
     /** Lazer standardised score (null / 0 means the score was set from osu!stable). */
     @Column(name = "lazer_score", nullable = false)
     private Long lazerScore = 0L;
+
+    /** JSON array of lazer mod objects (null for stable scores). */
+    @Column(name = "lazer_mods", columnDefinition = "TEXT")
+    private String lazerMods;
 }

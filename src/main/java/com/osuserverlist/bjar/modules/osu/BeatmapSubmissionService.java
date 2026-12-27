@@ -536,16 +536,32 @@ public final class BeatmapSubmissionService {
             entity.setStatus(mapset.getStatus());
         }
 
-        // Star rating is left to the existing recalculation pipeline: it is the
-        // single place in the codebase that owns difficulty values.
-        if (entity.getDiff() == null) {
-            entity.setDiff(0f);
-        }
+        entity.setDiff(calculateStarRating(content, parsed.getMode()));
 
         if (isNew) {
             BeatmapRepository.save(entity);
         } else {
             BeatmapRepository.update(entity);
+        }
+    }
+
+    private static float calculateStarRating(byte[] osuBytes, int mode) {
+        if (osuBytes == null || osuBytes.length == 0) {
+            return 0f;
+        }
+        try (io.github.nanamochi.osu_native.wrapper.objects.Beatmap beatmap =
+                        io.github.nanamochi.osu_native.wrapper.objects.Beatmap.fromBytes(osuBytes);
+             io.github.nanamochi.osu_native.wrapper.objects.Ruleset ruleset =
+                        io.github.nanamochi.osu_native.wrapper.objects.Ruleset.fromId(mode);
+             var diffCalc = io.github.nanamochi.osu_native.wrapper.factories.DifficultyCalculatorFactory
+                        .create(ruleset, beatmap);
+             io.github.nanamochi.osu_native.wrapper.objects.ModsCollection mods =
+                        io.github.nanamochi.osu_native.wrapper.objects.ModsCollection.create()) {
+            double stars = diffCalc.calculate(mods).getStarRating();
+            return Double.isFinite(stars) ? (float) stars : 0f;
+        } catch (Throwable e) {
+            logger.warn("BSS: failed to calculate star rating for mode {}: {}", mode, e.getMessage());
+            return 0f;
         }
     }
 

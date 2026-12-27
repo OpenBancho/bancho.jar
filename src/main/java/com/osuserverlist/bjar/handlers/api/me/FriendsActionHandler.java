@@ -199,7 +199,7 @@ public final class FriendsActionHandler implements Handler {
     private static boolean noBlockBetween(Context ctx, UserEntity user, UserEntity target) {
         if (RelationshipRepository.isBlocked(user, target)) {
             ApiAuth.badRequest(ctx,
-                    "You have blocked this player. Unblock them in the game client first.");
+                    "You have blocked this player. Unblock them first.");
             return false;
         }
 

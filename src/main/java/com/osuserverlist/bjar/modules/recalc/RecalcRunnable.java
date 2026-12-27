@@ -20,7 +20,7 @@ public class RecalcRunnable implements Runnable {
     private static final Logger logger = LoggerFactory.getLogger(RecalcRunnable.class);
 
     private static final int THREAD_COUNT = 4;
-    private static final int[] MODES = { 0, 1, 2, 3, 4, 5, 6, 8 };
+    public static final int[] MODES = { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
     private boolean force;
 
     @Override

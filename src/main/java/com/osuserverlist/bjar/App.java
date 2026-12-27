@@ -38,6 +38,14 @@ public class App {
      */
     public static Server server = new Server();
 
+    public static Path replaysDir() {
+        String env = System.getProperty("REPLAYS_DIR");
+        if (env == null || env.isBlank()) {
+            env = System.getenv("REPLAYS_DIR");
+        }
+        return Path.of((env == null || env.isBlank()) ? "data/replays" : env.trim());
+    }
+
     public void main(String[] args) {
         System.out.println(Application.HEADER);
         logger.info("Bancho.jar <v" + BuildInfo.VERSION + "> built on (" + BuildInfo.BUILD_TIME + ")");
@@ -100,7 +108,7 @@ public class App {
 
         try {
             Files.createDirectories(Path.of("data/maps"));
-            Files.createDirectories(Path.of("data/replays"));
+            Files.createDirectories(replaysDir());
             Files.createDirectories(Path.of("data/ss"));
             Files.createDirectories(Path.of("data/assets/avatars"));
             Files.createDirectories(Path.of("data/assets/badges"));

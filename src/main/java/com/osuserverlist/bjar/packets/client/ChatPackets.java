@@ -10,9 +10,11 @@ import org.slf4j.LoggerFactory;
 
 import com.osuserverlist.bjar.App;
 import com.osuserverlist.bjar.Server;
+import com.osuserverlist.bjar.models.database.UserEntity;
 import com.osuserverlist.bjar.models.essentials.Channel;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.models.osu.Privileges;
+import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
 import com.osuserverlist.bjar.modules.main.Commands;
 import com.osuserverlist.bjar.modules.packets.BanchoPacketReader;
 import com.osuserverlist.bjar.modules.packets.ClientPacketEngine.ClientPacket;
@@ -22,6 +24,8 @@ import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelJoinSucces
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.SendMessagePacket;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.TargetIsSilencedPacket;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.UserDmBlockedPacket;
+import com.osuserverlist.bjar.repos.MailRepository;
+import com.osuserverlist.bjar.repos.UserRepository;
 
 public class ChatPackets {
 
@@ -129,6 +133,8 @@ public class ChatPackets {
         Commands.processNp(player, message);
         Commands.processCommand(player, message, target, channel.getPlayers());
 
+        CrossServerBridge.publishChatMessage(channel.getName(), player.getId(), player.getUsername(), message);
+
         logger.info("Message from {}: <{}> to <{}>", player.toString(), message, channel.getName());
         return true;
     }
@@ -148,7 +154,17 @@ public class ChatPackets {
         Player targetPlayer = App.server.playerManager.getByFilter(p -> p.getUsername().equalsIgnoreCase(target));
 
         if (targetPlayer == null) {
-            logger.warn("Target player not found for private message: " + target);
+            UserEntity offlineUser = UserRepository.findByName(target);
+            if (offlineUser != null && offlineUser.getId() != player.getId()) {
+                MailRepository.create(player.getId(), offlineUser.getId(), message);
+                player.sendPacket(new SendMessagePacket(
+                        App.server.botPlayer.getUsername(),
+                        offlineUser.getName() + " is offline. Your message has been saved and will be delivered when they log in.",
+                        target,
+                        App.server.botPlayer.getId()));
+            } else {
+                logger.warn("Target player not found for private message: " + target);
+            }
             return true;
         }
 
@@ -159,13 +175,28 @@ public class ChatPackets {
             return true;
         }
 
-        if(targetPlayer.getBlocks().contains(player.getId())) {
+        boolean senderIsStaff = Privileges.hasAny(player.getServerPrivileges(),
+                Privileges.MODERATOR, Privileges.ADMINISTRATOR, Privileges.DEVELOPER);
+        boolean friendOnlyBlocked = targetPlayer.isFriendOnlyDms()
+                && !targetPlayer.getFriends().contains(player.getId())
+                && !senderIsStaff;
+        if (targetPlayer.getBlocks().contains(player.getId()) || friendOnlyBlocked) {
             String blockMessage = String.format("%s is currently blocking private messages from people not on their friends list.", targetPlayer.getUsername());
             player.sendPacket(new UserDmBlockedPacket(player.getUsername(), blockMessage, target, player.getId()));
             return true;
         }
 
         targetPlayer.sendPacket(new SendMessagePacket(player.getUsername(), message, target, player.getId()));
+
+        if (targetPlayer.getId() != player.getId()
+                && targetPlayer.getAwayMessage() != null
+                && !targetPlayer.getAwayMessage().isBlank()) {
+            player.sendPacket(new SendMessagePacket(
+                    targetPlayer.getUsername(),
+                    "is away: " + targetPlayer.getAwayMessage(),
+                    player.getUsername(),
+                    targetPlayer.getId()));
+        }
 
         Commands.processNp(player, message);
         Commands.processCommand(player, message, target, Set.of(player));

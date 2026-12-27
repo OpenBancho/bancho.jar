@@ -92,6 +92,7 @@ public final class AccessHandler implements Handler {
 
         if (moderator || admin) {
             sections.add("moderation");
+            sections.add("appeals");
             sections.add("logs");
         }
 

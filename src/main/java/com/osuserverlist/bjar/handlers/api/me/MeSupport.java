@@ -112,7 +112,8 @@ final class MeSupport {
             return false;
         }
 
-        if (!com.osuserverlist.bjar.modules.account.TotpService.verify(user.getTotpSecret(), code)) {
+        if (!com.osuserverlist.bjar.modules.account.TotpService.verify(user.getTotpSecret(), code)
+                && !com.osuserverlist.bjar.modules.account.BackupCodeService.consume(user.getId(), code)) {
             com.osuserverlist.bjar.modules.account.TwoFactorService.countFailure(bucket);
             ApiAuth.unauthorized(ctx, "invalid_grant", "That authenticator code does not match.");
             return false;

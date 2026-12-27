@@ -2,12 +2,16 @@ package com.osuserverlist.bjar.handlers.osu.beatmaps;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 
 import org.jetbrains.annotations.NotNull;
 
+import com.osuserverlist.bjar.models.database.BeatmapEntity;
 import com.osuserverlist.bjar.modules.main.WebEngine.Host;
 import com.osuserverlist.bjar.modules.main.WebEngine.HttpMethod;
 import com.osuserverlist.bjar.modules.main.WebEngine.Path;
+import com.osuserverlist.bjar.modules.osu.BssStorage;
+import com.osuserverlist.bjar.repos.BeatmapRepository;
 
 import io.javalin.http.Context;
 import io.javalin.http.Handler;
@@ -15,10 +19,8 @@ import io.javalin.http.Handler;
 /**
  * Serves the newest .osu file for a single difficulty.
  *
- * <p>The server keeps no copies of official .osu files, so the request is sent on
- * to osu! itself. That only works when the client was started with -devserver:
- * a client that rewrote its own hosts entries would loop straight back here, so
- * that case is answered with an explanation instead of a redirect.</p>
+ * <p>Serves local copies (e.g. BSS or cached difficulties) from {@code data/maps}
+ * when available, otherwise redirects to osu! itself.</p>
  */
 @Host("osu.")
 @Path("/web/maps/{filename}")
@@ -39,6 +41,16 @@ public class OsuGetUpdatedBeatmapHandler implements Handler {
         if (filename.isBlank()) {
             ctx.status(404).result("");
             return;
+        }
+
+        BeatmapEntity beatmap = BeatmapRepository.findByFilename(filename);
+        if (beatmap != null && beatmap.getId() != null) {
+            java.nio.file.Path local = BssStorage.beatmapPath(beatmap.getId());
+            if (Files.exists(local)) {
+                ctx.contentType("application/octet-stream");
+                ctx.result(Files.readAllBytes(local));
+                return;
+            }
         }
 
         String encoded = URLEncoder.encode(filename, StandardCharsets.UTF_8).replace("+", "%20");

@@ -1,6 +1,7 @@
 package com.osuserverlist.bjar.handlers.osu.scores;
 
 import java.util.List;
+import java.util.Locale;
 
 import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
@@ -20,6 +21,8 @@ import com.osuserverlist.bjar.modules.main.WebEngine.Host;
 import com.osuserverlist.bjar.modules.main.WebEngine.HttpMethod;
 import com.osuserverlist.bjar.modules.main.WebEngine.Path;
 import com.osuserverlist.bjar.packets.server.UserServerPackets.UserStatsPacket;
+import com.osuserverlist.bjar.repos.BeatmapRepository;
+import com.osuserverlist.bjar.repos.RatingRepository;
 import com.osuserverlist.bjar.repos.ScoreRepository;
 
 import io.javalin.http.Context;
@@ -68,16 +71,18 @@ public class Osz2GetScoresHandler implements Handler {
         boolean relax = (mods & Mods.Relax.getValue()) != 0
                 || (mods & Mods.Relax2.getValue()) != 0;
 
-        if (player.isRelaxEnabled() != relax) {
+        boolean relaxChanged = player.isRelaxEnabled() != relax;
+        player.setRelaxEnabled(relax);
+        player.setRealGameMode(gameMode.getValue());
+        if (relaxChanged) {
             player.sendPacket(new UserStatsPacket(player));
         }
 
-        player.setRelaxEnabled(relax);
-        player.setRealGameMode(gameMode.getValue());
-
         BeatmapEntity beatmap = server.osuAPIHandler.getBeatmapByHash(ctx.queryParam("c"));
         if (beatmap == null) {
-            ctx.result("-1|false");
+            String filename = ctx.queryParam("f");
+            BeatmapEntity byName = filename != null ? BeatmapRepository.findByFilename(filename) : null;
+            ctx.result(byName != null ? "1|false" : "-1|false");
             return;
         }
 
@@ -99,11 +104,17 @@ public class Osz2GetScoresHandler implements Handler {
                 .map(scoreEntity -> Score.fromEntity(scoreEntity, beatmap))
                 .toList();
 
-        assignRanks(scoreList);
+        assignRanks(scoreList, gameMode.getValue());
 
         if (ownScore != null) {
             syncOwnScoreRank(ownScore, scoreList, player.getId());
+            if (ownScore.getRank() == 0) {
+                ownScore.setRank(ScoreRepository.getRank(
+                        beatmap.getMd5(), gameMode.getValue(), ownScore.getScore(), ownScore.getPp()));
+            }
         }
+
+        double rating = RatingRepository.averageForMap(beatmap.getMd5());
 
         logger.debug(
                 "Generated {} leaderboard for player {} on map <{}> ({} entries)",
@@ -112,17 +123,19 @@ public class Osz2GetScoresHandler implements Handler {
                 beatmap.getId(),
                 scoreList.size());
 
-        ctx.result(buildResponse(beatmap, ownScore, scoreList));
+        ctx.result(buildResponse(beatmap, ownScore, scoreList, rating));
     }
 
-    private static void assignRanks(List<Score> scores) {
+    private static void assignRanks(List<Score> scores, int mode) {
         if (scores.isEmpty()) {
             return;
         }
 
+        boolean ppRanked = mode >= 4;
         int currentRank = 1;
         int position = 1;
         long previousScore = scores.getFirst().getScore();
+        double previousPp = scores.getFirst().getPp();
 
         scores.getFirst().setRank(1);
 
@@ -130,13 +143,17 @@ public class Osz2GetScoresHandler implements Handler {
             position++;
 
             Score score = scores.get(i);
+            boolean differs = ppRanked
+                    ? (Double.compare(score.getPp(), previousPp) != 0 || score.getScore() != previousScore)
+                    : score.getScore() != previousScore;
 
-            if (score.getScore() != previousScore) {
+            if (differs) {
                 currentRank = position;
             }
 
             score.setRank(currentRank);
             previousScore = score.getScore();
+            previousPp = score.getPp();
         }
     }
 
@@ -149,12 +166,14 @@ public class Osz2GetScoresHandler implements Handler {
 
     private static String buildResponse(BeatmapEntity beatmap,
             Score ownScore,
-            List<Score> scores) {
+            List<Score> scores,
+            double rating) {
 
         StringBuilder sb = new StringBuilder();
 
         sb.append(String.format(
-                "%d|false|%d|%d|%d|0\n0\n%s - %s [%s]\n0.0",
+                Locale.ROOT,
+                "%d|false|%d|%d|%d|0\n0\n%s - %s [%s]\n%.1f",
                 MapWebRankedStatus.fromApproval(
                         Approval.getById(beatmap.getStatus())).getId(),
                 beatmap.getId(),
@@ -162,7 +181,8 @@ public class Osz2GetScoresHandler implements Handler {
                 scores.size(),
                 beatmap.getArtist(),
                 beatmap.getTitle(),
-                beatmap.getVersion()));
+                beatmap.getVersion(),
+                rating));
 
         if (ownScore != null) {
             sb.append(Score.buildScoreWebString(

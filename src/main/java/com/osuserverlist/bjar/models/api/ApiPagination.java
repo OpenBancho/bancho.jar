@@ -59,6 +59,27 @@ public final class ApiPagination {
         return Math.min(limit, MAX_LIMIT);
     }
 
+    /** Parse an ISO-2 country query parameter, returning lowercase code or {@code null}. */
+    public static String parseCountry(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim().toLowerCase(java.util.Locale.ROOT);
+        return trimmed.matches("^[a-z]{2}$") ? trimmed : null;
+    }
+
+    /** Parse an optional boolean flag ({@code 1}/{@code true} or {@code 0}/{@code false}), else {@code null}. */
+    public static Boolean parseBoolFlag(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        return switch (raw.trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "1", "true" -> Boolean.TRUE;
+            case "0", "false" -> Boolean.FALSE;
+            default -> null;
+        };
+    }
+
     /** Build the standard paginated response envelope. */
     public static Map<String, Object> envelope(int offset, int limit, long count, List<?> results) {
         Map<String, Object> body = new LinkedHashMap<>();

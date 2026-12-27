@@ -6,15 +6,20 @@ import java.util.Map;
 
 import org.jetbrains.annotations.NotNull;
 
+import com.osuserverlist.bjar.handlers.api.oauth.ApiAuth;
 import com.osuserverlist.bjar.models.api.ApiDto;
 import com.osuserverlist.bjar.models.api.ApiMappers;
 import com.osuserverlist.bjar.models.api.ApiPagination;
 import com.osuserverlist.bjar.models.database.BeatmapEntity;
 import com.osuserverlist.bjar.models.database.ScoreEntity;
+import com.osuserverlist.bjar.models.database.UserEntity;
+import com.osuserverlist.bjar.modules.api.OAuthToken;
 import com.osuserverlist.bjar.modules.main.WebEngine.Host;
 import com.osuserverlist.bjar.modules.main.WebEngine.HttpMethod;
 import com.osuserverlist.bjar.modules.main.WebEngine.Path;
 import com.osuserverlist.bjar.repos.BeatmapRepository;
+import com.osuserverlist.bjar.repos.RelationshipRepository;
+import com.osuserverlist.bjar.repos.UserRepository;
 
 import io.ebean.DB;
 import io.ebean.ExpressionList;
@@ -96,28 +101,69 @@ public class MapScoresAPIHandler implements Handler {
             return;
         }
 
-        ExpressionList<ScoreEntity> where = DB.find(ScoreEntity.class)
-                .fetch("user")
-                .where()
-                .eq("mapMd5", md5)
-                .eq("mode", mode)
-                .eq("status", 2)
-                // A restricted player is off the map's leaderboard as well, so
-                // the ranking here matches the one the game is served.
-                .raw("user.privileges & 3 = 3");
-
         String mods = ctx.queryParam("mods");
+        Integer modsValue = null;
         if (mods != null && !mods.isBlank()) {
             try {
-                int modsValue = Integer.parseInt(mods.trim());
-                where.raw("mods & ? = ?", modsValue, modsValue);
+                modsValue = Integer.parseInt(mods.trim());
             } catch (NumberFormatException ignored) {
                 // ignore an unparsable mods filter
             }
         }
 
+        ExpressionList<ScoreEntity> where = DB.find(ScoreEntity.class)
+                .fetch("user")
+                .where()
+                .eq("mapMd5", md5)
+                .eq("mode", mode)
+                // A restricted player is off the map's leaderboard as well, so
+                // the ranking here matches the one the game is served.
+                .raw("user.privileges & 3 = 3");
+
+        if (modsValue != null) {
+            where.in("status", 1, 2);
+            where.raw("mods & ? = ?", modsValue, modsValue);
+        } else {
+            where.eq("status", 2);
+        }
+
+        String country = ApiPagination.parseCountry(ctx.queryParam("country"));
+        if (country != null) {
+            where.eq("user.country", country);
+        }
+
+        Boolean lazer = ApiPagination.parseBoolFlag(ctx.queryParam("lazer"));
+        if (lazer != null) {
+            if (lazer) {
+                where.gt("lazerScore", 0L);
+            } else {
+                where.eq("lazerScore", 0L);
+            }
+        }
+
+        Boolean friends = ApiPagination.parseBoolFlag(ctx.queryParam("friends"));
+        if (Boolean.TRUE.equals(friends)) {
+            OAuthToken token = ApiAuth.optional(ctx);
+            if (token == null) {
+                ctx.status(401).json(ApiPagination.error("Authentication required."));
+                return;
+            }
+            List<Integer> friendIds = new ArrayList<>();
+            friendIds.add(token.getUserId());
+            UserEntity caller = UserRepository.findById(token.getUserId());
+            if (caller != null) {
+                for (UserEntity followed : RelationshipRepository.getFriendUsers(caller)) {
+                    if (followed != null) {
+                        friendIds.add(followed.getId());
+                    }
+                }
+            }
+            where.in("user.id", friendIds);
+        }
+
+        String orderBy = mode >= 4 ? "pp desc, score desc" : "score desc";
         PagedList<ScoreEntity> paged = where
-                .orderBy("score desc")
+                .orderBy(orderBy)
                 .setFirstRow(offset)
                 .setMaxRows(limit)
                 .findPagedList();
