@@ -1,6 +1,7 @@
 package com.osuserverlist.bjar.handlers.api.players;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.jetbrains.annotations.NotNull;
@@ -15,6 +16,7 @@ import com.osuserverlist.bjar.models.database.UserEntity;
 import com.osuserverlist.bjar.modules.main.WebEngine.Host;
 import com.osuserverlist.bjar.modules.main.WebEngine.HttpMethod;
 import com.osuserverlist.bjar.modules.main.WebEngine.Path;
+import com.osuserverlist.bjar.repos.ClanRepository;
 import com.osuserverlist.bjar.repos.GroupRepository;
 import com.osuserverlist.bjar.repos.StatsRepository;
 
@@ -81,6 +83,7 @@ public class PlayerDetailsAPIHandler implements Handler {
 
             // The groups the account belongs to: the badges the page shows.
             info.put("groups", GroupRepository.publicGroupsOf(user.getId()));
+            info.put("clan", ClanRepository.clansOfUsers(List.of(user.getId())).get(user.getId()));
 
             player.put("info", info);
         }

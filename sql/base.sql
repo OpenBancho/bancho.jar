@@ -31,7 +31,28 @@ CREATE TABLE
 		SET
 			utf8mb3 COLLATE utf8mb3_general_ci NOT NULL,
 			`owner` int NOT NULL,
-			`created_at` datetime NOT NULL
+			`created_at` datetime NOT NULL,
+			`description` varchar(512) NOT NULL DEFAULT '',
+			-- 0: no new requests to join.
+			`open` tinyint (1) NOT NULL DEFAULT '1'
+	) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
+
+-- Players waiting for the owner or an officer of a clan to let them in.
+CREATE TABLE
+	`clan_requests` (
+		`clan_id` int NOT NULL,
+		`user_id` int NOT NULL,
+		`created_at` int NOT NULL,
+		PRIMARY KEY (`clan_id`, `user_id`),
+		KEY `clan_requests_user_id_index` (`user_id`)
+	) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
+
+-- What administrators set in the staff panel, as JSON. bancho.jar writes it, lazer.jar reads it.
+CREATE TABLE
+	`server_settings` (
+		`name` varchar(32) NOT NULL,
+		`value` mediumtext NOT NULL,
+		PRIMARY KEY (`name`)
 	) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
 
 CREATE TABLE
@@ -317,7 +338,7 @@ CREATE TABLE
         -- beatmap id instead, which is why there is no foreign key here.
         `to_id` INT NOT NULL,
         -- A stable machine name: restrict, unrestrict, silence, unsilence,
-        -- wipe, supporter, privileges, name, country, note, rank.
+        -- wipe, supporter, privileges, name, country, note, rank, settings.
         `action` VARCHAR(32) NOT NULL,
         -- The reason or detail the staff member typed.
         `msg` VARCHAR(2048) NULL DEFAULT NULL,

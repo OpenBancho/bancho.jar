@@ -257,6 +257,12 @@ public final class ApiAuth {
         return requirePermission(ctx, token, SCOPE_ADMIN, Privileges.DEVELOPER);
     }
 
+    /** How the server looks: its name, pictures and messages. Either of the two groups that run it may decide that. */
+    public static boolean requireCustomization(Context ctx, OAuthToken token) {
+        return requireScope(ctx, token, SCOPE_ADMIN)
+                && requireAny(ctx, token, Privileges.ADMINISTRATOR, Privileges.DEVELOPER);
+    }
+
     /**
      * Opening the panel at all.
      *
@@ -265,7 +271,7 @@ public final class ApiAuth {
      * caller instead of the caller guessing which links will 403.</p>
      */
     public static boolean requireStaff(Context ctx, OAuthToken token) {
-        return requireAny(ctx, token, Privileges.NOMINATOR, Privileges.MODERATOR,
+        return requireAny(ctx, token, Privileges.TOURNEY_MANAGER, Privileges.NOMINATOR, Privileges.MODERATOR,
                 Privileges.ADMINISTRATOR, Privileges.DEVELOPER);
     }
 

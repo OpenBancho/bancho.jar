@@ -3,7 +3,6 @@ package com.osuserverlist.bjar.handlers.api.admin;
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryMXBean;
-import java.lang.management.OperatingSystemMXBean;
 import java.lang.management.RuntimeMXBean;
 import java.lang.management.ThreadMXBean;
 import java.time.Instant;
@@ -47,9 +46,6 @@ import io.javalin.openapi.OpenApiResponse;
 @HttpMethod("GET")
 public final class SystemHandler implements Handler {
 
-    /** Sentinel for a figure this JVM refuses to report, so callers can hide the row. */
-    private static final double UNAVAILABLE = -1.0;
-
     @Override
     @OpenApi(
         summary = "Server load and process statistics",
@@ -90,7 +86,8 @@ public final class SystemHandler implements Handler {
         MemoryMXBean memory = ManagementFactory.getMemoryMXBean();
         ThreadMXBean threads = ManagementFactory.getThreadMXBean();
         RuntimeMXBean runtime = ManagementFactory.getRuntimeMXBean();
-        OperatingSystemMXBean os = ManagementFactory.getOperatingSystemMXBean();
+        // This interface also has the processor use. Below zero means that there is no reading yet.
+        var os = (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
 
         Runtime jvm = Runtime.getRuntime();
 
@@ -133,8 +130,8 @@ public final class SystemHandler implements Handler {
         body.put("threads_peak", threads.getPeakThreadCount());
 
         body.put("cpu_cores", os.getAvailableProcessors());
-        body.put("cpu_process", processCpu(os));
-        body.put("cpu_system", systemCpu(os));
+        body.put("cpu_process", os.getProcessCpuLoad());
+        body.put("cpu_system", os.getCpuLoad());
         body.put("load_average", os.getSystemLoadAverage());
 
         body.put("gc_count", gcCount);
@@ -151,36 +148,6 @@ public final class SystemHandler implements Handler {
         // A snapshot is stale the moment it is taken, so no cache may keep it.
         ctx.header("Cache-Control", "private, no-store");
         ctx.json(body);
-    }
-
-    /**
-     * Processor use by this process, as a fraction between 0 and 1.
-     *
-     * <p>The figure lives on a Sun specific interface. Rather than depend on it at compile time,
-     * it is read reflectively and reported as unavailable on any JVM that does not offer it.
-     * A missing number is not an error; pretending it is zero would be.</p>
-     */
-    private static double processCpu(OperatingSystemMXBean os) {
-        return probe(os, "getProcessCpuLoad");
-    }
-
-    /** Processor use across the whole machine, as a fraction between 0 and 1. */
-    private static double systemCpu(OperatingSystemMXBean os) {
-        return probe(os, "getCpuLoad");
-    }
-
-    private static double probe(OperatingSystemMXBean os, String method) {
-        try {
-            Object value = os.getClass().getMethod(method).invoke(os);
-
-            if (value instanceof Double reading && reading >= 0.0) {
-                return reading;
-            }
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            // Older or non-HotSpot JVMs simply do not have it.
-        }
-
-        return UNAVAILABLE;
     }
 
     /** Accounts without the UNRESTRICTED bit, which is how a restriction is stored. */

@@ -5,6 +5,7 @@ import java.util.List;
 import com.osuserverlist.bjar.models.database.LogEntity;
 
 import io.ebean.DB;
+import io.ebean.ExpressionList;
 
 /** Reads and writes the staff action history. */
 public final class LogRepository {
@@ -24,48 +25,40 @@ public final class LogRepository {
         DB.save(entry);
     }
 
-    /** The history of one account, newest first. */
-    public static List<LogEntity> findByTarget(int userId, int offset, int limit) {
-        return DB.find(LogEntity.class)
-                .where()
-                .eq("toId", userId)
+    /** The history, newest first. Every argument may be null, and then narrows nothing. */
+    public static List<LogEntity> find(Integer userId, String action, String name, int offset, int limit) {
+        return matching(userId, action, name)
                 .orderBy("time desc, id desc")
                 .setFirstRow(offset)
                 .setMaxRows(limit)
                 .findList();
     }
 
-    /** How many entries one account has. */
-    public static long countByTarget(int userId) {
-        return DB.find(LogEntity.class)
-                .where()
-                .eq("toId", userId)
-                .findCount();
+    public static long count(Integer userId, String action, String name) {
+        return matching(userId, action, name).findCount();
     }
 
-    /** The whole history, newest first, optionally narrowed to one action. */
-    public static List<LogEntity> findRecent(String action, int offset, int limit) {
-        var query = DB.find(LogEntity.class).where();
+    /** @param name part of the name of either side: who acted, or whom it was done to */
+    private static ExpressionList<LogEntity> matching(Integer userId, String action, String name) {
+        ExpressionList<LogEntity> where = DB.find(LogEntity.class).where();
 
-        if (action != null && !action.isBlank()) {
-            query = query.eq("action", action.trim());
+        if (userId != null) {
+            // A rank entry points at a beatmap, whose number can be the number of an account as well.
+            where.eq("toId", userId).ne("action", "rank");
         }
 
-        return query
-                .orderBy("time desc, id desc")
-                .setFirstRow(offset)
-                .setMaxRows(limit)
-                .findList();
-    }
-
-    /** How many entries match, optionally narrowed to one action. */
-    public static long countRecent(String action) {
-        var query = DB.find(LogEntity.class).where();
-
         if (action != null && !action.isBlank()) {
-            query = query.eq("action", action.trim());
+            where.eq("action", action.trim());
         }
 
-        return query.findCount();
+        if (name != null && !name.isBlank()) {
+            String part = "%" + name.trim() + "%";
+
+            // The alias matters: Ebean reads a bare "id" as the id of the log entry.
+            where.raw("(fromId in (select u.id from users u where u.name like ?)"
+                    + " or (toId in (select u.id from users u where u.name like ?) and action <> 'rank'))", part, part);
+        }
+
+        return where;
     }
 }

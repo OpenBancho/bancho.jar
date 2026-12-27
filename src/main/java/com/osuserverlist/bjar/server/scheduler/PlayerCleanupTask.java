@@ -10,6 +10,8 @@ import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.models.osu.Privileges;
 import com.osuserverlist.bjar.repos.UserRepository;
 
+import io.ebean.DB;
+
 public class PlayerCleanupTask implements Runnable {
 
     private static final Logger logger = LoggerFactory.getLogger(PlayerCleanupTask.class);
@@ -40,6 +42,8 @@ public class PlayerCleanupTask implements Runnable {
                     logger.error("PlayerCleanupTask failed for {}", player, t);
                 }
             });
+
+            expireOfflineSupporters();
         } catch (Throwable t) {
             logger.error("PlayerCleanupTask failed", t);
         }
@@ -93,6 +97,19 @@ public class PlayerCleanupTask implements Runnable {
         player.setDonorEnd(0);
 
         logger.info("Supporter expired for {}", player);
+    }
+
+    /** Players who are not logged in to the stable client. The loop above already dealt with everybody who is. */
+    private void expireOfflineSupporters() {
+        int expired = DB.sqlUpdate("UPDATE `users` SET `priv` = `priv` & ~:supporter, `donor_end` = 0"
+                + " WHERE `donor_end` > 0 AND `donor_end` < :now")
+                .setParameter("supporter", Privileges.SUPPORTER.getValue())
+                .setParameter("now", nowSeconds())
+                .execute();
+
+        if (expired > 0) {
+            logger.info("Supporter expired for {} offline players", expired);
+        }
     }
 
     private long nowSeconds() {

@@ -8,7 +8,6 @@ import org.jetbrains.annotations.NotNull;
 import com.osuserverlist.bjar.handlers.api.oauth.ApiAuth;
 import com.osuserverlist.bjar.models.api.ApiDto;
 import com.osuserverlist.bjar.models.api.ApiPagination;
-import com.osuserverlist.bjar.models.database.LogEntity;
 import com.osuserverlist.bjar.modules.api.OAuthToken;
 import com.osuserverlist.bjar.modules.main.WebEngine.Host;
 import com.osuserverlist.bjar.modules.main.WebEngine.HttpMethod;
@@ -56,9 +55,9 @@ public final class LogsHandler implements Handler {
             @OpenApiParam(
                 name = "action",
                 type = String.class,
-                description = "One of restrict, unrestrict, silence, unsilence, wipe, supporter, "
-                        + "privileges, name, country, note, rank."
+                description = "One kind of action, for example restrict, silence, note, report or rank."
             ),
+            @OpenApiParam(name = "q", type = String.class, description = "Part of the name of either side."),
             @OpenApiParam(name = "offset", type = Integer.class, description = "Zero-based offset (default 0)."),
             @OpenApiParam(name = "limit", type = Integer.class, description = "Maximum rows, 1-100 (default 50).")
         },
@@ -91,29 +90,22 @@ public final class LogsHandler implements Handler {
         int limit = ApiPagination.limit(ctx);
 
         String action = ctx.queryParam("action");
+        String name = ctx.queryParam("q");
         String rawUserId = ctx.queryParam("user_id");
-
-        List<LogEntity> entries;
-        long count;
+        Integer userId = null;
 
         if (rawUserId != null && !rawUserId.isBlank()) {
-            Integer userId;
-
             try {
                 userId = Integer.valueOf(rawUserId.trim());
             } catch (NumberFormatException e) {
                 ctx.status(400).json(ApiPagination.error("user_id must be a number."));
                 return;
             }
-
-            entries = LogRepository.findByTarget(userId, offset, limit);
-            count = LogRepository.countByTarget(userId);
-        } else {
-            entries = LogRepository.findRecent(action, offset, limit);
-            count = LogRepository.countRecent(action);
         }
 
-        List<Map<String, Object>> results = AdminPresenter.logs(entries);
+        List<Map<String, Object>> results =
+                AdminPresenter.logs(LogRepository.find(userId, action, name, offset, limit));
+        long count = LogRepository.count(userId, action, name);
 
         ctx.json(ApiPagination.envelope(offset, limit, count, results));
     }

@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.osuserverlist.bjar.models.ConfigModels.ServerConfiguration;
 
 import lombok.Data;
 
@@ -50,6 +51,8 @@ public final class ApiDto {
         private int play_style;
         private int creation_time;
         private int latest_activity;
+        /** Null without a clan. */
+        private ClanRef clan;
     }
 
     /**
@@ -161,6 +164,8 @@ public final class ApiDto {
         private float acc;
         private int plays;
         private int max_combo;
+        /** Null without a clan. */
+        private ClanRef clan;
     }
 
     @Data
@@ -587,6 +592,14 @@ public final class ApiDto {
     }
 
     @Data
+    public static class ProfileClearRequest {
+        private int user_id;
+        /** Any of avatar, banner, background, badge, about. */
+        private List<String> parts;
+        private String reason;
+    }
+
+    @Data
     public static class CountryRequest {
         private int user_id;
         /** Two letter country code. */
@@ -764,10 +777,10 @@ public final class ApiDto {
         private String from_name;
         private int to_id;
         private String to_name;
-        /** restrict, unrestrict, silence, unsilence, wipe, supporter, privileges, name, country, note. */
+        /** restrict, unrestrict, silence, unsilence, wipe, supporter, privileges, name, country, note and others. */
         private String action;
         private String message;
-        /** ISO-8601 local date-time. */
+        /** ISO-8601 date-time in UTC. */
         private String time;
     }
 
@@ -817,6 +830,20 @@ public final class ApiDto {
         private List<StaffLogEntry> logs;
         /** Per-mode totals, so a moderator can judge an account without leaving the page. */
         private List<Stats> stats;
+        /** Whether the account is protected by an authenticator app. */
+        private boolean two_factor;
+        /** The clan as id, name and tag, or null. */
+        private Map<String, Object> clan;
+        /** The latest logins with osu!(stable), newest first. */
+        private List<AdminLogin> logins;
+    }
+
+    @Data
+    public static class AdminLogin {
+        private String version;
+        private String stream;
+        /** ISO-8601 date-time in UTC. */
+        private String time;
     }
 
     /** A pending rank request as the nominator queue shows it. */
@@ -905,5 +932,208 @@ public final class ApiDto {
         private List<String> sections;
         /** Action keys the caller may use: restrict, silence, note, wipe, supporter, privileges, rename, country, alert, rank. */
         private List<String> actions;
+    }
+
+    // ----- clans, countries and groups -----------------------------------
+
+    @Data
+    public static class ClanRef {
+        private int id;
+        private String name;
+        private String tag;
+    }
+
+    @Data
+    public static class ClanLeaderboardEntry {
+        private int rank;
+        private int id;
+        private String name;
+        private String tag;
+        private int members;
+        private long pp;
+        /** Per member. */
+        private long avg_pp;
+        private long plays;
+        private long rscore;
+        /** Average of the members who played the mode. */
+        private double acc;
+    }
+
+    @Data
+    public static class PaginatedClanLeaderboard {
+        private String status;
+        private int offset;
+        private int limit;
+        private long count;
+        private List<ClanLeaderboardEntry> results;
+    }
+
+    @Data
+    public static class CountryLeaderboardEntry {
+        private int rank;
+        private String country;
+        private int players;
+        private long pp;
+        /** Per player. */
+        private long avg_pp;
+        private long plays;
+        private long rscore;
+    }
+
+    @Data
+    public static class PaginatedCountryLeaderboard {
+        private String status;
+        private int offset;
+        private int limit;
+        private long count;
+        private List<CountryLeaderboardEntry> results;
+    }
+
+    @Data
+    public static class ClanInfo {
+        private int id;
+        private String name;
+        private String tag;
+        /** Plain text. */
+        private String description;
+        /** Whether players may ask to join. */
+        private boolean open;
+        /** Unix seconds. */
+        private long created_at;
+        /** Null while the account of the owner is not public. */
+        private PlayerRef owner;
+    }
+
+    @Data
+    public static class ClanStats {
+        /** By pp; null without pp. */
+        private Integer rank;
+        private int members;
+        private long pp;
+        private long avg_pp;
+        private long plays;
+        private long rscore;
+        private double acc;
+    }
+
+    @Data
+    public static class ClanMember {
+        private int id;
+        private String name;
+        private String country;
+        /** owner, officer or member. */
+        private String role;
+        private long pp;
+        private long plays;
+        private double acc;
+        private int latest_activity;
+    }
+
+    @Data
+    public static class ClanResponse {
+        private String status;
+        private ClanInfo clan;
+        private ClanStats stats;
+        private List<ClanMember> members;
+    }
+
+    @Data
+    public static class ClanRequestEntry {
+        private int id;
+        private String name;
+        private String country;
+        /** Unix seconds. */
+        private int created_at;
+    }
+
+    @Data
+    public static class SelfClanResponse {
+        private String status;
+        private ClanInfo clan;
+        /** owner, officer or member; null without a clan. */
+        private String role;
+        /** Players who want to join. Empty for plain members. */
+        private List<ClanRequestEntry> requests;
+        /** Ids of the clans the caller asked to join. */
+        private List<Integer> pending;
+    }
+
+    @Data
+    public static class ClanActionRequest {
+        /** create, update, request, cancel, accept, decline, kick, promote, demote, transfer, leave or disband. */
+        private String action;
+        private Integer clan_id;
+        private Integer user_id;
+        private String name;
+        private String tag;
+        private String description;
+        private Boolean open;
+    }
+
+    @Data
+    public static class ClanActionResponse {
+        private String status;
+        private int clan_id;
+    }
+
+    @Data
+    public static class AdminSettingsResponse {
+        private String status;
+        private ServerConfiguration settings;
+    }
+
+    @Data
+    public static class AdminClanRequest {
+        /** update, transfer or disband. */
+        private String action;
+        private int clan_id;
+        /** The new owner, for transfer. */
+        private int user_id;
+        private String name;
+        private String tag;
+        private String description;
+        private String reason;
+    }
+
+    @Data
+    public static class GroupInfo {
+        private int id;
+        private String name;
+        private String icon;
+        /** Six hex digits, no leading hash. */
+        private String colour;
+        private String description;
+    }
+
+    @Data
+    public static class GroupWithCount {
+        private int id;
+        private String name;
+        private String icon;
+        private String colour;
+        private String description;
+        private int members;
+    }
+
+    @Data
+    public static class GroupsResponse {
+        private String status;
+        private List<GroupWithCount> groups;
+    }
+
+    @Data
+    public static class GroupMember {
+        private int id;
+        private String name;
+        private String country;
+        private long pp;
+        private int latest_activity;
+    }
+
+    @Data
+    public static class GroupResponse {
+        private String status;
+        private GroupInfo group;
+        private List<GroupMember> members;
     }
 }

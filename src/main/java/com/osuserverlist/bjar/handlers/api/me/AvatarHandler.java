@@ -51,6 +51,11 @@ public final class AvatarHandler implements Handler {
             return;
         }
 
+        store(ctx, String.valueOf(token.getUserId()), token.getUserId());
+    }
+
+    /** Checks the picture in the body, keeps it as {@code name}.png and answers the request. */
+    public static void store(Context ctx, String name, int actorId) {
         String contentType = ctx.contentType();
         if (contentType == null || !contentType.equalsIgnoreCase("image/png")) {
             ctx.status(415).json(Map.of("status", "Only a cropped PNG avatar is accepted."));
@@ -94,7 +99,7 @@ public final class AvatarHandler implements Handler {
         }
 
         BufferedImage avatar = normalise(source);
-        java.nio.file.Path target = AVATAR_DIR.resolve(token.getUserId() + ".png").normalize();
+        java.nio.file.Path target = AVATAR_DIR.resolve(name + ".png").normalize();
         java.nio.file.Path temporary = null;
 
         if (!target.getParent().equals(AVATAR_DIR)) {
@@ -120,11 +125,11 @@ public final class AvatarHandler implements Handler {
             // The stored file is a fresh server-generated PNG: no original name,
             // metadata, scripts, appended bytes or alternate image frames survive.
             ctx.header("Cache-Control", "no-store");
-            ctx.json(Map.of("status", "success", "avatar", token.getUserId() + ".png"));
-            MeSupport.logger.info("User <{}> updated their avatar from <{}>",
-                    token.getUserId(), com.osuserverlist.bjar.modules.util.ClientIp.of(ctx));
+            ctx.json(Map.of("status", "success", "avatar", name + ".png"));
+            MeSupport.logger.info("User <{}> updated the avatar <{}> from <{}>",
+                    actorId, name, com.osuserverlist.bjar.modules.util.ClientIp.of(ctx));
         } catch (IOException e) {
-            MeSupport.logger.error("Could not store avatar for user <{}>", token.getUserId(), e);
+            MeSupport.logger.error("Could not store avatar <{}>", name, e);
             ctx.status(500).json(Map.of("status", "Could not store the avatar."));
         } finally {
             if (temporary != null) {

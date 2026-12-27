@@ -1,5 +1,9 @@
 package com.osuserverlist.bjar.modules.datastore;
 
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.function.Consumer;
 
 import org.slf4j.Logger;
@@ -47,6 +51,44 @@ public class DatabaseManager {
         dataSource = new HikariDataSource(hikari);
 
         database = Database.builder().name("default").dataSource(dataSource).build();
+
+        ensureClanSchema();
+        ensureSettingsSchema();
+    }
+
+    /** Adds what databases made before the clan pages lack. Fresh ones have it from sql/base.sql. */
+    private void ensureClanSchema() {
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            addColumn(connection, statement, "clans", "description",
+                    "varchar(512) CHARACTER SET utf8mb4 NOT NULL DEFAULT ''");
+            addColumn(connection, statement, "clans", "open", "tinyint(1) NOT NULL DEFAULT '1'");
+            statement.executeUpdate("CREATE TABLE IF NOT EXISTS `clan_requests` (`clan_id` int NOT NULL,"
+                    + " `user_id` int NOT NULL, `created_at` int NOT NULL, PRIMARY KEY (`clan_id`, `user_id`),"
+                    + " KEY `clan_requests_user_id_index` (`user_id`)) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4");
+        } catch (SQLException e) {
+            logger.error("The clan tables could not be brought up to date, clans will not work", e);
+        }
+    }
+
+    /** Where the staff panel keeps what it changes. lazer.jar reads it too. */
+    private void ensureSettingsSchema() {
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            statement.executeUpdate("CREATE TABLE IF NOT EXISTS `server_settings` (`name` varchar(32) NOT NULL,"
+                    + " `value` mediumtext NOT NULL, PRIMARY KEY (`name`)) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4");
+        } catch (SQLException e) {
+            logger.error("The table for the server settings could not be created, they cannot be saved", e);
+        }
+    }
+
+    private static void addColumn(Connection connection, Statement statement, String table, String column,
+            String definition) throws SQLException {
+        try (ResultSet found = connection.getMetaData().getColumns(connection.getCatalog(), null, table, column)) {
+            if (found.next()) {
+                return;
+            }
+        }
+        statement.executeUpdate("ALTER TABLE `" + table + "` ADD COLUMN `" + column + "` " + definition);
+        logger.info("Added the column <{}> to <{}>", column, table);
     }
 
     public Database database() {

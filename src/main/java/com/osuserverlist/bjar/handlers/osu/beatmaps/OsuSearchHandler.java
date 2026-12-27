@@ -68,6 +68,12 @@ public class OsuSearchHandler implements Handler {
             return;
         }
 
+        if (server.enviromentConfig.getSearchEndpoint().isEmpty()) {
+            ctx.contentType("text/plain");
+            ctx.result("-1\nosu!direct is not set up on this server.");
+            return;
+        }
+
         HttpUrl.Builder url = HttpUrl.parse(server.enviromentConfig.getSearchEndpoint())
                 .newBuilder()
                 .addQueryParameter("amount", "100")

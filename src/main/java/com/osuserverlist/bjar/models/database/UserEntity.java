@@ -54,8 +54,9 @@ public class UserEntity {
     @Column(name = "clan_id")
     private Integer clanId = 0;
 
+    /** 1 member, 2 officer, 3 owner, 0 without a clan. */
     @Column(name = "clan_priv")
-    private Boolean clanPriv = false;
+    private Integer clanPriv = 0;
 
     @Column(name = "preferred_mode")
     private Integer preferredMode = 0;

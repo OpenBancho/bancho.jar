@@ -53,8 +53,6 @@ final class MeSupport {
     /** Mouse, keyboard, tablet and touch, as a bitmask. */
     static final int MAX_PLAY_STYLE = 15;
 
-    static final String LEADERBOARD_KEY = "bjar:leaderboard:";
-
     /**
      * Re-checks the caller's password before a dangerous change.
      *

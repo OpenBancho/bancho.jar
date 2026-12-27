@@ -30,7 +30,8 @@ public class Application {
         public static final String GRADLE_VERSION;
 
         static {
-            String buildPropertiesResource = "/build.properties";
+            // Not "build.properties": a library brings one of those, and in the shaded jar that one is found first.
+            String buildPropertiesResource = "/bancho-build.properties";
             try (var inputStream = BuildInfo.class.getResourceAsStream(buildPropertiesResource)) {
                 if (inputStream == null) {
                     throw new RuntimeException("Build properties file not found: " + buildPropertiesResource);

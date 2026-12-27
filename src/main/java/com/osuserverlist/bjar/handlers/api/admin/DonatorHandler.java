@@ -96,7 +96,7 @@ public final class DonatorHandler implements Handler {
             return;
         }
 
-        long donorEnd = AdminActions.giveDonator(session.getUserId(), userId, seconds);
+        long donorEnd = AdminActions.giveDonator(session.getUserId(), userId, seconds, null);
         if (donorEnd < 0) {
             ApiAuth.notFound(ctx, "No such user.");
             return;

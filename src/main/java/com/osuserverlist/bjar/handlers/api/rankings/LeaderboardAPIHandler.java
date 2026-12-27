@@ -15,6 +15,7 @@ import com.osuserverlist.bjar.models.database.UserEntity;
 import com.osuserverlist.bjar.modules.main.WebEngine.Host;
 import com.osuserverlist.bjar.modules.main.WebEngine.HttpMethod;
 import com.osuserverlist.bjar.modules.main.WebEngine.Path;
+import com.osuserverlist.bjar.repos.ClanRepository;
 import com.osuserverlist.bjar.repos.GroupRepository;
 
 import io.ebean.DB;
@@ -126,8 +127,8 @@ public class LeaderboardAPIHandler implements Handler {
             results.add(row);
         }
 
-        // Group badges travel with each row, so the ranking can show them
-        // without a follow-up request per player. One query covers the page.
+        // Group badges and the clan travel with each row, so the ranking can show them
+        // without a follow-up request per player. One query each covers the page.
         List<Integer> ids = new ArrayList<>();
         for (Map<String, Object> row : results) {
             if (row.get("id") instanceof Integer id) {
@@ -136,6 +137,7 @@ public class LeaderboardAPIHandler implements Handler {
         }
 
         Map<Integer, List<GroupEntity>> groupsByUser = GroupRepository.groupsOfUsers(ids);
+        Map<Integer, Map<String, Object>> clanByUser = ClanRepository.clansOfUsers(ids);
 
         for (Map<String, Object> row : results) {
             List<Map<String, Object>> badges = new ArrayList<>();
@@ -147,6 +149,7 @@ public class LeaderboardAPIHandler implements Handler {
             }
 
             row.put("groups", badges);
+            row.put("clan", clanByUser.get(row.get("id")));
         }
 
         ctx.json(ApiPagination.envelope(offset, limit, paged.getTotalCount(), results));

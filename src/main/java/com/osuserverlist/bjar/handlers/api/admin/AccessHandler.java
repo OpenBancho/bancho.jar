@@ -42,7 +42,7 @@ public final class AccessHandler implements Handler {
     @OpenApi(
         summary = "Describe the caller's panel access",
         description = "Answers with the sections and actions the authenticated staff member may use. "
-                + "Requires any one of the NOMINATOR, MODERATOR, ADMINISTRATOR or DEVELOPER privileges.",
+                + "Requires any one of the TOURNEY_MANAGER, NOMINATOR, MODERATOR, ADMINISTRATOR or DEVELOPER privileges.",
         tags = { "Administration" },
         headers = {
             @OpenApiParam(
@@ -101,6 +101,7 @@ public final class AccessHandler implements Handler {
             actions.add("note");
             actions.add("alert");
             actions.add("country");
+            actions.add("profile-clear");
         }
 
         if (admin) {

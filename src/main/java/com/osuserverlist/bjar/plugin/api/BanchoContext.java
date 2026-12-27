@@ -1,9 +1,12 @@
 package com.osuserverlist.bjar.plugin.api;
 
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Properties;
 
 import org.slf4j.Logger;
+
+import io.javalin.http.Context;
 
 /** What the server lends to a plugin. */
 public interface BanchoContext {
@@ -29,4 +32,21 @@ public interface BanchoContext {
      * @throws IllegalArgumentException when the server does not offer that type
      */
     <T> T service(Class<T> type);
+
+    /**
+     * Who is behind the request of a route, or null without a valid login of an unrestricted, verified account. Writes no
+     * answer; refusing is up to the route.
+     */
+    BanchoCaller caller(Context request);
+
+    /**
+     * Gives an account supporter time: added to what is left when it is a supporter already, from now on otherwise. The
+     * staff log shows it as an action of the server.
+     *
+     * @param days at least 1
+     * @param reason shown in the staff log, for example a payment id
+     * @return the new end
+     * @throws IllegalArgumentException when there is no such account or {@code days} is below 1
+     */
+    Instant grantSupporter(int userId, int days, String reason);
 }

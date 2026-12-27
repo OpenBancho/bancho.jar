@@ -2,6 +2,7 @@ package com.osuserverlist.bjar.repos;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,6 +13,7 @@ import com.osuserverlist.bjar.models.database.GroupMemberId;
 import com.osuserverlist.bjar.models.database.UserEntity;
 
 import io.ebean.DB;
+import io.ebean.SqlRow;
 
 public final class GroupRepository {
 
@@ -136,6 +138,40 @@ public final class GroupRepository {
                 .where()
                 .eq("id.groupid", groupId)
                 .findCount();
+    }
+
+    /** Public accounts per group id; groups without any are missing. */
+    public static Map<Integer, Integer> countPublicMembers() {
+        Map<Integer, Integer> counts = new HashMap<>();
+
+        for (SqlRow row : DB.sqlQuery("SELECT m.`groupid`, COUNT(*) AS members FROM `player_group_members` m"
+                + " JOIN `users` u ON u.`id` = m.`userid` AND u.`priv` & 3 = 3 GROUP BY m.`groupid`").findList()) {
+            counts.put(row.getInteger("groupid"), row.getInteger("members"));
+        }
+
+        return counts;
+    }
+
+    /** The public accounts of one group with their pp in osu!, by name. */
+    public static List<Map<String, Object>> publicMembers(int groupId) {
+        List<Map<String, Object>> members = new ArrayList<>();
+
+        for (SqlRow row : DB.sqlQuery("SELECT u.`id`, u.`name`, u.`country`, u.`latest_activity`, COALESCE(s.`pp`, 0) AS pp"
+                + " FROM `player_group_members` m JOIN `users` u ON u.`id` = m.`userid` AND u.`priv` & 3 = 3"
+                + " LEFT JOIN `stats` s ON s.`id` = u.`id` AND s.`mode` = 0"
+                + " WHERE m.`groupid` = :group ORDER BY u.`name`")
+                .setParameter("group", groupId)
+                .findList()) {
+            Map<String, Object> map = new LinkedHashMap<>();
+            map.put("id", row.getInteger("id"));
+            map.put("name", row.getString("name"));
+            map.put("country", row.getString("country"));
+            map.put("pp", row.getLong("pp"));
+            map.put("latest_activity", row.getInteger("latest_activity"));
+            members.add(map);
+        }
+
+        return members;
     }
 
     public static boolean isMember(int userId, int groupId) {

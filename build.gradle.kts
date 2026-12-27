@@ -142,7 +142,7 @@ publishing {
 }
 
 val generateBuildProperties by tasks.registering(WriteProperties::class) {
-    destinationFile = layout.buildDirectory.file("generated/resources/main/build.properties")
+    destinationFile = layout.buildDirectory.file("generated/resources/main/bancho-build.properties")
 
     property("name", project.name)
     property("group", project.group)

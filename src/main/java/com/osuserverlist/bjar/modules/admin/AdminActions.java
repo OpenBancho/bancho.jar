@@ -1,8 +1,12 @@
 package com.osuserverlist.bjar.modules.admin;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,6 +19,7 @@ import com.osuserverlist.bjar.models.database.UserEntity;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.models.osu.Privileges;
 import com.osuserverlist.bjar.modules.account.PasswordResetService;
+import com.osuserverlist.bjar.modules.clan.ClanService;
 import com.osuserverlist.bjar.modules.datastore.Redis;
 import com.osuserverlist.bjar.modules.main.GeoLocation;
 import com.osuserverlist.bjar.modules.recalc.BeatmapRecalculator;
@@ -26,6 +31,8 @@ import com.osuserverlist.bjar.repos.StatsRepository;
 import com.osuserverlist.bjar.repos.UserRepository;
 
 import io.ebean.DB;
+import io.ebean.SqlRow;
+import io.ebean.Transaction;
 
 /**
  * Moderation and profile actions, applied to both the database and every live session of
@@ -191,20 +198,33 @@ public final class AdminActions {
     // donator
     // ------------------------------------------------------------------
 
-    /** @return the new donor expiry as unix seconds, or {@code -1} on an unknown user. */
-    public static long giveDonator(int actorId, int userId, long seconds) {
-        UserEntity user = UserRepository.findById(userId);
-        if (user == null) {
-            return -1;
+    /**
+     * Adds supporter time to what is left of it.
+     *
+     * @param actorId the staff member, or 0 for the server itself
+     * @param reason added to the staff log, or {@code null}
+     * @return the new donor expiry as unix seconds, or {@code -1} on an unknown user.
+     */
+    public static long giveDonator(int actorId, int userId, long seconds, String reason) {
+        UserEntity user;
+        long newEnd;
+
+        try (Transaction transaction = DB.beginTransaction()) {
+            // Locked, so that two grants at the same moment add up instead of one replacing the other.
+            user = DB.find(UserEntity.class).setId(userId).forUpdate().findOne();
+            if (user == null) {
+                return -1;
+            }
+
+            long now = System.currentTimeMillis() / 1000L;
+            long current = user.getDonorEnd() == null ? 0L : user.getDonorEnd();
+            newEnd = Math.min(Math.max(current, now) + seconds, Integer.MAX_VALUE);
+
+            user.setDonorEnd((int) newEnd);
+            user.setPrivileges(Privileges.addPrivilege(user.getPrivileges(), Privileges.SUPPORTER));
+            UserRepository.save(user);
+            transaction.commit();
         }
-
-        long now = System.currentTimeMillis() / 1000L;
-        long current = user.getDonorEnd() == null ? 0L : user.getDonorEnd();
-        long newEnd = Math.max(current, now) + seconds;
-
-        user.setDonorEnd((int) newEnd);
-        user.setPrivileges(Privileges.addPrivilege(user.getPrivileges(), Privileges.SUPPORTER));
-        UserRepository.save(user);
 
         for (Player player : sessionsOf(userId)) {
             player.setDonorEnd((int) newEnd);
@@ -213,7 +233,8 @@ public final class AdminActions {
         }
 
         logger.info("Admin <{}> granted donator to user <{}> until <{}>", actorId, userId, newEnd);
-        record(actorId, userId, "supporter", "Supporter until " + newEnd + " (added " + seconds + "s).");
+        record(actorId, userId, "supporter", "Supporter until " + newEnd + " (added " + seconds + "s)."
+                + (reason == null || reason.isBlank() ? "" : " " + reason));
 
         return newEnd;
     }
@@ -353,6 +374,29 @@ public final class AdminActions {
 
         logger.info("Admin <{}> changed name of user <{}> to <{}>", actorId, userId, newName);
         record(actorId, userId, "name", "Renamed to " + newName + ".");
+
+        return true;
+    }
+
+    /**
+     * Takes down pictures and texts a player put on their profile.
+     *
+     * @return {@code false} when the target user does not exist.
+     */
+    public static boolean clearProfile(int actorId, int userId, Collection<ProfileContent> parts, String reason)
+            throws IOException {
+        UserEntity user = UserRepository.findById(userId);
+        if (user == null) {
+            return false;
+        }
+
+        ProfileContent.clear(user, parts, Path.of("data", "assets"));
+        UserRepository.save(user);
+
+        String names = parts.stream().map(part -> part.name().toLowerCase(Locale.ROOT)).collect(Collectors.joining(", "));
+
+        logger.info("Admin <{}> removed {} from the profile of user <{}> (reason: {})", actorId, names, userId, reason);
+        record(actorId, userId, "profile", "Removed from the profile: " + names + ". " + reason);
 
         return true;
     }
@@ -579,6 +623,52 @@ public final class AdminActions {
 
         logger.info("Admin <{}> removed user <{}> from group <{}>", actorId, userId, group.getId());
         record(actorId, userId, "group", "Removed from group \"" + group.getName() + "\".");
+    }
+
+    // ------------------------------------------------------------------
+    // clans
+    // ------------------------------------------------------------------
+
+    public static void updateClan(int actorId, int clanId, ClanService.Changes changes, String reason) {
+        SqlRow before = ClanService.staffUpdate(clanId, changes);
+
+        List<String> changed = new ArrayList<>();
+        if (changes.name() != null) {
+            changed.add("name is now \"" + changes.name() + "\"");
+        }
+        if (changes.tag() != null) {
+            changed.add("tag is now [" + changes.tag() + "]");
+        }
+        if (changes.description() != null) {
+            changed.add("new description");
+        }
+        if (changes.open() != null) {
+            changed.add(changes.open() ? "open for requests" : "closed for requests");
+        }
+
+        recordClan(actorId, clanId, before, "Edited", String.join(", ", changed) + ". " + reason);
+    }
+
+    public static void transferClan(int actorId, int clanId, int memberId, String reason) {
+        recordClan(actorId, clanId, ClanService.staffTransfer(clanId, memberId), "Transferred",
+                "to player " + memberId + ". " + reason);
+    }
+
+    public static void disbandClan(int actorId, int clanId, String reason) {
+        recordClan(actorId, clanId, ClanService.staffDisband(clanId), "Disbanded", reason);
+    }
+
+    /** The staff log is a history of accounts, so what happens to a clan is written to its owner. */
+    private static void recordClan(int actorId, int clanId, SqlRow clan, String what, String detail) {
+        logger.info("Admin <{}>: {} clan <{}> ({})", actorId, what, clanId, detail);
+        record(actorId, clan.getInteger("owner"), "clan", what + " the clan \"" + clan.getString("name") + "\" ["
+                + clan.getString("tag") + "], id " + clanId + ": " + detail);
+    }
+
+    /** Settings belong to no account, so they are written to the history of whoever changed them. */
+    public static void logSettings(int actorId, String message) {
+        logger.info("Admin <{}>: {}", actorId, message);
+        record(actorId, actorId, "settings", message);
     }
 
     /** Writes an anti-cheat related staff action (vouch, vouch_revoke) into the staff log. */

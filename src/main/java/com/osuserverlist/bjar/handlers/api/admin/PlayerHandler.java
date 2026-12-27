@@ -18,7 +18,9 @@ import com.osuserverlist.bjar.modules.api.OAuthToken;
 import com.osuserverlist.bjar.modules.main.WebEngine.Host;
 import com.osuserverlist.bjar.modules.main.WebEngine.HttpMethod;
 import com.osuserverlist.bjar.modules.main.WebEngine.Path;
+import com.osuserverlist.bjar.repos.ClanRepository;
 import com.osuserverlist.bjar.repos.GroupRepository;
+import com.osuserverlist.bjar.repos.IngameLoginRepository;
 import com.osuserverlist.bjar.repos.LogRepository;
 import com.osuserverlist.bjar.repos.StatsRepository;
 import com.osuserverlist.bjar.repos.UserRepository;
@@ -48,6 +50,8 @@ public final class PlayerHandler implements Handler {
 
     /** How much history the profile page carries. The logs section pages through the rest. */
     private static final int HISTORY_LIMIT = 100;
+
+    private static final int LOGIN_LIMIT = 5;
 
     @Override
     @OpenApi(
@@ -113,18 +117,23 @@ public final class PlayerHandler implements Handler {
 
         Set<Integer> online = AdminPresenter.onlineIds();
 
-        List<LogEntity> history = LogRepository.findByTarget(userId, 0, HISTORY_LIMIT);
+        List<LogEntity> history = LogRepository.find(userId, null, null, 0, HISTORY_LIMIT);
 
         Map<String, Object> response = ApiAuth.success();
 
         response.put("player", AdminPresenter.player(user, online));
         response.put("email", user.getEmail());
         response.put("logs", AdminPresenter.logs(history));
-        response.put("log_count", LogRepository.countByTarget(userId));
+        response.put("log_count", LogRepository.count(userId, null, null));
         response.put("stats", stats(userId));
         // The account's current groups: the badges on this page and the
         // membership dialog both start from the truth.
         response.put("groups", GroupRepository.publicGroupsOf(userId));
+        response.put("clan", ClanRepository.clansOfUsers(List.of(userId)).get(userId));
+        response.put("two_factor", user.getTotpSecret() != null);
+        // Without the addresses: where somebody lives is not needed to judge how they behave.
+        response.put("logins", IngameLoginRepository.recent(userId, LOGIN_LIMIT).stream()
+                .map(AdminPresenter::login).toList());
 
         ctx.json(response);
     }

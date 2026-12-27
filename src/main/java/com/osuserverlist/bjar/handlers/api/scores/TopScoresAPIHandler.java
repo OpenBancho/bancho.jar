@@ -14,6 +14,7 @@ import com.osuserverlist.bjar.models.database.ScoreEntity;
 import com.osuserverlist.bjar.modules.main.WebEngine.Host;
 import com.osuserverlist.bjar.modules.main.WebEngine.HttpMethod;
 import com.osuserverlist.bjar.modules.main.WebEngine.Path;
+import com.osuserverlist.bjar.repos.ClanRepository;
 
 import io.ebean.DB;
 import io.ebean.ExpressionList;
@@ -96,12 +97,18 @@ public class TopScoresAPIHandler implements Handler {
                 .setMaxRows(limit)
                 .findPagedList();
 
+        Map<Integer, Map<String, Object>> clans = ClanRepository.clansOfUsers(paged.getList().stream()
+                .map(score -> score.getUser().getId())
+                .collect(Collectors.toSet()));
+
         List<Map<String, Object>> results = paged.getList().stream()
                 .map(score -> {
                     Map<String, Object> row = ApiMappers.score(score, true);
                     // The panel shows who set the play, so the player travels
                     // with the score instead of costing a request each.
-                    row.put("player", ApiMappers.userRef(score.getUser()));
+                    Map<String, Object> player = ApiMappers.userRef(score.getUser());
+                    player.put("clan", clans.get(score.getUser().getId()));
+                    row.put("player", player);
                     return row;
                 })
                 .collect(Collectors.toList());

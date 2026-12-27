@@ -6,6 +6,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,7 +25,12 @@ import org.pf4j.PluginWrapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.osuserverlist.bjar.handlers.api.oauth.ApiAuth;
+import com.osuserverlist.bjar.models.osu.Privileges;
+import com.osuserverlist.bjar.modules.admin.AdminActions;
+import com.osuserverlist.bjar.modules.api.OAuthToken;
 import com.osuserverlist.bjar.plugin.PluginFolder.Status;
+import com.osuserverlist.bjar.plugin.api.BanchoCaller;
 import com.osuserverlist.bjar.plugin.api.BanchoCommand;
 import com.osuserverlist.bjar.plugin.api.BanchoContext;
 import com.osuserverlist.bjar.plugin.api.BanchoExtension;
@@ -272,6 +278,27 @@ public final class PluginHost {
                 throw new IllegalArgumentException("bancho.jar does not offer <" + type.getName() + ">");
             }
             return type.cast(service);
+        }
+
+        @Override
+        public BanchoCaller caller(io.javalin.http.Context request) {
+            OAuthToken token = ApiAuth.optional(request);
+            if (token == null || !Privileges.hasAll(token.getPrivileges(), Privileges.UNRESTRICTED, Privileges.VERIFIED)) {
+                return null;
+            }
+            return new BanchoCaller(token.getUserId(), token.getUsername(), token.getPrivileges());
+        }
+
+        @Override
+        public Instant grantSupporter(int userId, int days, String reason) {
+            if (days < 1) {
+                throw new IllegalArgumentException("Supporter needs at least one day, not <" + days + ">");
+            }
+            long end = AdminActions.giveDonator(0, userId, Duration.ofDays(days).toSeconds(), reason);
+            if (end < 0) {
+                throw new IllegalArgumentException("There is no account <" + userId + ">");
+            }
+            return Instant.ofEpochSecond(end);
         }
     }
 

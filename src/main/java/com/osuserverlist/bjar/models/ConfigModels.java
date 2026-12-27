@@ -69,13 +69,44 @@ public class ConfigModels {
         }
     }
 
+    /** What server.toml says until an administrator saves something else in the staff panel, see ServerSettings. */
     @Data
     public static class ServerConfiguration {
         private String serverName = "bancho.jar";
+        /** The banner of players without one of their own; empty for none. */
+        private String profileBanner = "";
         private List<String> seasonalBackgrounds = List.of("https://i.ibb.co/Gfhch3nW/wp4048636.jpg");
 
         private MenuIcon menuIcon = new MenuIcon();
         private WelcomeMessage welcomeMessage = new WelcomeMessage();
+
+        // Not part of server.toml: these start with the values of .env and presence.toml, see ServerSettings.start.
+        private Stable stable;
+        private Lazer lazer;
+        private List<PresenceConfiguration.PresenceInfo> botStatuses;
+
+        /** How this server behaves. */
+        @Data
+        public static class Stable {
+            private boolean registration;
+            private boolean helpByMessage;
+            private boolean irc;
+            private String directSearch = "";
+            private String directDownload = "";
+            private boolean supporterDirect;
+            private boolean beatmapSubmission;
+            private int maxPendingSets = 10;
+            private int maxUploadMb = 100;
+        }
+
+        /** How lazer.jar behaves. Empty leaves it to the .env of lazer.jar. */
+        @Data
+        public static class Lazer {
+            /** strict, nonstrict or empty. */
+            private String clientMode = "";
+            private String directSearch = "";
+            private String directDownload = "";
+        }
 
         @Data
         public static class WelcomeMessage {

@@ -26,6 +26,15 @@ public final class IngameLoginRepository {
         DB.save(login);
     }
 
+    public static List<IngameLoginEntity> recent(int userId, int limit) {
+        return DB.find(IngameLoginEntity.class)
+                .where()
+                .eq("user.id", userId)
+                .orderBy("id desc")
+                .setMaxRows(limit)
+                .findList();
+    }
+
     public static List<IngameLoginEntity> findByUser(UserEntity user) {
         return DB.find(IngameLoginEntity.class)
                 .where()

@@ -1,5 +1,7 @@
 package com.osuserverlist.bjar.handlers.api.admin;
 
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -11,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.osuserverlist.bjar.App;
+import com.osuserverlist.bjar.models.database.IngameLoginEntity;
 import com.osuserverlist.bjar.models.database.LogEntity;
 import com.osuserverlist.bjar.models.database.UserEntity;
 import com.osuserverlist.bjar.models.essentials.Player;
@@ -118,12 +121,28 @@ final class AdminPresenter {
         row.put("from_id", entry.getFromId());
         row.put("from_name", names.getOrDefault(entry.getFromId(), "Server"));
         row.put("to_id", entry.getToId());
-        row.put("to_name", names.getOrDefault(entry.getToId(), "?"));
+        // The target of a rank entry is a beatmap, not an account.
+        row.put("to_name", "rank".equals(entry.getAction()) ? null : names.getOrDefault(entry.getToId(), "?"));
         row.put("action", entry.getAction());
         row.put("message", entry.getMessage());
-        row.put("time", entry.getTime() == null ? null : entry.getTime().toString());
+        row.put("time", utc(entry.getTime()));
 
         return row;
+    }
+
+    static Map<String, Object> login(IngameLoginEntity entry) {
+        Map<String, Object> row = new LinkedHashMap<>();
+
+        row.put("version", entry.getOsuVer());
+        row.put("stream", entry.getOsuStream());
+        row.put("time", utc(entry.getDateTime()));
+
+        return row;
+    }
+
+    /** The database keeps the server's local time; the browser reading this may live in another time zone. */
+    private static String utc(LocalDateTime time) {
+        return time == null ? null : time.atZone(ZoneId.systemDefault()).toInstant().toString();
     }
 
     /** Resolves every actor and target in a batch of history to a name, in one query. */

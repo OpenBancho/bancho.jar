@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory;
 import com.osuserverlist.bjar.models.ConfigModels.ServerConfiguration;
 import com.osuserverlist.bjar.models.engine.ProductionLevel;
 import com.osuserverlist.bjar.models.essentials.Player;
+import com.osuserverlist.bjar.modules.admin.ServerSettings;
 import com.osuserverlist.bjar.modules.calculations.Performance;
 import com.osuserverlist.bjar.modules.irc.IrcGateway;
 import com.osuserverlist.bjar.modules.irc.IrcServer;
@@ -44,7 +45,8 @@ public class Server {
     public Player botPlayer;
     public IrcServer ircServer;
     public OsuAPIHandler osuAPIHandler;
-    public ServerConfiguration config = ServerConfiguration.load();
+    /** Replaced as a whole when somebody saves in the staff panel. */
+    public volatile ServerConfiguration config = ServerConfiguration.load();
     public PlayerManager playerManager = new PlayerManager();
     public ChannelManager channelManager = new ChannelManager();
     public MatchManager matchManager = new MatchManager();
@@ -58,6 +60,7 @@ public class Server {
 
     public void start(Consumer<ServerConfig> configurer) {
         configurer.accept(enviromentConfig);
+        ServerSettings.start(this);
 
         ClientPacketRegistry.registerDefaultHandlers();
         ServerPacketEngine.registerHandlers();
@@ -97,14 +100,28 @@ public class Server {
         app.start(enviromentConfig.getPort());
         plugins.scheduleJobs(executor);
 
-        if (enviromentConfig.isIrcEnabled()) {
-            ircServer = new IrcServer();
-            IrcGateway.setServer(ircServer);
-            try {
-                ircServer.start(enviromentConfig.getIrcPort());
-            } catch (Exception e) {
-                logger.error("Failed to start IRC gateway on port <{}>", enviromentConfig.getIrcPort(), e);
-            }
+        updateIrc();
+    }
+
+    /** Starts or stops the IRC gateway when that is not what it is doing already. */
+    public synchronized void updateIrc() {
+        if (enviromentConfig.isIrcEnabled() == (ircServer != null)) {
+            return;
+        }
+        if (ircServer != null) {
+            IrcGateway.setServer(null);
+            ircServer.stop();
+            ircServer = null;
+            return;
+        }
+
+        IrcServer next = new IrcServer();
+        try {
+            next.start(enviromentConfig.getIrcPort());
+            ircServer = next;
+            IrcGateway.setServer(next);
+        } catch (Exception e) {
+            logger.error("Failed to start IRC gateway on port <{}>", enviromentConfig.getIrcPort(), e);
         }
     }
 

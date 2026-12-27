@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.osuserverlist.bjar.models.engine.ProductionLevel;
+import com.osuserverlist.bjar.modules.admin.ServerSettings;
 import com.osuserverlist.bjar.modules.assets.AchievementDownloader;
 import com.osuserverlist.bjar.modules.assets.DefaultAssetsDownloader;
 import com.osuserverlist.bjar.modules.datastore.DatabaseManager;
@@ -59,6 +60,8 @@ public class App {
             String tz = dotenv.get("DB_TIMEZONE", "UTC");
             config.setServerTimezone("GMT".equalsIgnoreCase(tz) ? ServerTimezone.GMT : ServerTimezone.UTC);
         });
+
+        server.config = ServerSettings.load(server.config);
 
         Redis redis = new Redis(config -> {
             config.setHost(dotenv.get("REDIS_HOST", "localhost"));
