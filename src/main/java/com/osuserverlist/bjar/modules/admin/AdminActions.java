@@ -14,10 +14,12 @@ import org.slf4j.LoggerFactory;
 import com.osuserverlist.bjar.App;
 import com.osuserverlist.bjar.models.database.GroupEntity;
 import com.osuserverlist.bjar.models.database.StatsEntity;
+import com.osuserverlist.bjar.models.database.BeatmapEntity;
 import com.osuserverlist.bjar.models.database.UserEntity;
 import com.osuserverlist.bjar.models.essentials.ModeStats;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.models.osu.Privileges;
+import com.osuserverlist.bjar.models.osu.RankedStatus;
 import com.osuserverlist.bjar.modules.account.PasswordResetService;
 import com.osuserverlist.bjar.modules.clan.ClanService;
 import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
@@ -335,6 +337,7 @@ public final class AdminActions {
         var beatmap = BeatmapRepository.findById(beatmapId);
         if (beatmap != null) {
             CrossServerBridge.publishBeatmapStatus(beatmap.getMd5(), beatmap.getSetId());
+            recordStatus(actorId, beatmap, "[" + beatmap.getVersion() + "]", status);
         }
 
         return true;
@@ -358,7 +361,18 @@ public final class AdminActions {
         BeatmapRecalculator.recalcForSet(setId);
         CrossServerBridge.publishBeatmapStatus("", setId);
 
+        var beatmap = BeatmapRepository.findFirstBySetId(setId);
+        if (beatmap != null) {
+            recordStatus(actorId, beatmap, "(whole set)", status);
+        }
+
         return true;
+    }
+
+    /** In the staff log, "rank" entries point at the beatmap instead of an account. */
+    private static void recordStatus(int actorId, BeatmapEntity beatmap, String which, int status) {
+        record(actorId, beatmap.getId().intValue(), "rank", "Set " + beatmap.getArtist() + " - " + beatmap.getTitle() + " " + which
+                + " to " + RankedStatus.getById(status).name().toLowerCase(Locale.ROOT) + ".");
     }
 
     // ------------------------------------------------------------------

@@ -15,6 +15,7 @@ import org.bouncycastle.crypto.generators.OpenBSDBCrypt;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.osuserverlist.bjar.App;
 import com.osuserverlist.bjar.models.database.StatsEntity;
 import com.osuserverlist.bjar.models.database.StatsId;
 import com.osuserverlist.bjar.models.database.UserEntity;
@@ -103,6 +104,11 @@ public final class RegistrationService {
         if (value.contains("_") && value.contains(" ")) {
             addError(errors, FIELD_USERNAME, "May contain '_' or ' ', but not both.");
         }
+
+        String refusal = App.server == null ? null : App.server.plugins.nameRefusal(value);
+        if (refusal != null) {
+            addError(errors, FIELD_USERNAME, refusal);
+        }
     }
 
     private static void validatePassword(String password, Map<String, List<String>> errors) {
@@ -152,6 +158,12 @@ public final class RegistrationService {
 
         String name = username.trim();
         String address = email.trim();
+
+        String refusal = App.server == null ? null : App.server.plugins.addressRefusal(ip);
+        if (refusal != null) {
+            addError(errors, FIELD_USERNAME, refusal);
+            return null;
+        }
 
         if (rejectIfConflicting(name, address, errors)) {
             return null;

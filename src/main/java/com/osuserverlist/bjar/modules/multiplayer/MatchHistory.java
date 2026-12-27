@@ -22,6 +22,31 @@ public final class MatchHistory {
     }
 
     public record Result(int n300, int n100, int n50, int ngeki, int nkatu, int nmiss, int score, int maxCombo) {
+
+        /** In percent, as the game shows it. */
+        public double accuracy(int mode) {
+            double reached;
+            double possible;
+            switch (mode) {
+                case 1 -> {
+                    reached = n300 + n100 / 2.0;
+                    possible = n300 + n100 + nmiss;
+                }
+                case 2 -> {
+                    reached = n300 + n100 + n50;
+                    possible = reached + nkatu + nmiss;
+                }
+                case 3 -> {
+                    reached = ngeki + n300 + nkatu * 2 / 3.0 + n100 / 3.0 + n50 / 6.0;
+                    possible = ngeki + n300 + nkatu + n100 + n50 + nmiss;
+                }
+                default -> {
+                    reached = n300 + n100 / 3.0 + n50 / 6.0;
+                    possible = n300 + n100 + n50 + nmiss;
+                }
+            }
+            return possible == 0 ? 0 : 100 * reached / possible;
+        }
     }
 
     /** What a player ended with, from the last score frame their client sent; null when there is none. */
@@ -95,6 +120,22 @@ public final class MatchHistory {
             match.setHistoryId(matchId);
         } catch (Exception e) {
             logger.error("A game of match {} could not be saved", match, e);
+        }
+    }
+
+    /** Keeps the points of a best-of match next to its games. */
+    public static void saveScrim(Match match, Scrim scrim) {
+        if (match.getHistoryId() == null) {
+            return;
+        }
+        StringBuilder points = new StringBuilder();
+        scrim.points().forEach((side, count) -> points.append(points.isEmpty() ? "" : ",").append(side).append(':').append(count));
+        try {
+            DB.sqlUpdate("UPDATE `mp_matches` SET `best_of` = :bestOf, `points` = :points WHERE `id` = :id")
+                    .setParameter("bestOf", scrim.bestOf()).setParameter("points", cut(points.toString(), 255))
+                    .setParameter("id", match.getHistoryId()).execute();
+        } catch (Exception e) {
+            logger.error("The points of match {} could not be saved", match, e);
         }
     }
 

@@ -57,6 +57,7 @@ public class DatabaseManager {
         ensureScoresSchema();
         ensureWave2Schema();
         ensureMatchSchema();
+        ensureTournamentSchema();
     }
 
     /** Adds what databases made before the clan pages lack. Fresh ones have it from sql/base.sql. */
@@ -149,6 +150,37 @@ public class DatabaseManager {
         } catch (SQLException e) {
             logger.error("The tables for multiplayer matches could not be created, their history will not be kept", e);
         }
+    }
+
+    /** The map pools. The two tables are as old as the database, but were not used before. */
+    private void ensureTournamentSchema() {
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            statement.executeUpdate("CREATE TABLE IF NOT EXISTS `tourney_pools` ("
+                    + "`id` int NOT NULL AUTO_INCREMENT, `name` varchar(50) NOT NULL, `created_at` datetime NOT NULL,"
+                    + " `created_by` int NOT NULL, PRIMARY KEY (`id`)) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4");
+            statement.executeUpdate("CREATE TABLE IF NOT EXISTS `tourney_pool_maps` ("
+                    + "`map_id` int NOT NULL, `pool_id` int NOT NULL, `mods` int NOT NULL, `slot` tinyint NOT NULL,"
+                    + " PRIMARY KEY (`map_id`, `pool_id`), KEY `tourney_pool_maps_tourney_pools_id_fk` (`pool_id`)"
+                    + ") ENGINE = InnoDB DEFAULT CHARSET = utf8mb4");
+            widen(connection, statement, "tourney_pools", "name", 50, "varchar(50) NOT NULL");
+            addColumn(connection, statement, "tourney_pools", "description", "varchar(500) NOT NULL DEFAULT ''");
+            addColumn(connection, statement, "tourney_pools", "released", "tinyint(1) NOT NULL DEFAULT '0'");
+            addColumn(connection, statement, "tourney_pool_maps", "pick", "varchar(10) NOT NULL DEFAULT ''");
+            addColumn(connection, statement, "mp_matches", "best_of", "tinyint DEFAULT NULL");
+            addColumn(connection, statement, "mp_matches", "points", "varchar(255) NOT NULL DEFAULT ''");
+        } catch (SQLException e) {
+            logger.error("The tables for map pools could not be brought up to date, tournaments will not work", e);
+        }
+    }
+
+    private static void widen(Connection connection, Statement statement, String table, String column, int size,
+            String definition) throws SQLException {
+        try (ResultSet found = connection.getMetaData().getColumns(connection.getCatalog(), null, table, column)) {
+            if (!found.next() || found.getInt("COLUMN_SIZE") >= size) {
+                return;
+            }
+        }
+        statement.executeUpdate("ALTER TABLE `" + table + "` MODIFY COLUMN `" + column + "` " + definition);
     }
 
     private static void addColumn(Connection connection, Statement statement, String table, String column,

@@ -31,6 +31,7 @@ import com.osuserverlist.bjar.models.osu.Privileges;
 import com.osuserverlist.bjar.modules.admin.AdminActions;
 import com.osuserverlist.bjar.modules.api.OAuthToken;
 import com.osuserverlist.bjar.plugin.PluginFolder.Status;
+import com.osuserverlist.bjar.plugin.api.AddressCheck;
 import com.osuserverlist.bjar.plugin.api.BanchoCaller;
 import com.osuserverlist.bjar.plugin.api.BanchoCommand;
 import com.osuserverlist.bjar.plugin.api.BanchoContext;
@@ -41,6 +42,7 @@ import com.osuserverlist.bjar.plugin.api.ClientFlagCheck;
 import com.osuserverlist.bjar.plugin.api.LoginAttempt;
 import com.osuserverlist.bjar.plugin.api.LoginCheck;
 import com.osuserverlist.bjar.plugin.api.LoginEvent;
+import com.osuserverlist.bjar.plugin.api.NameCheck;
 import com.osuserverlist.bjar.plugin.api.ScoreCheck;
 import com.osuserverlist.bjar.plugin.api.ScoreEvent;
 import com.osuserverlist.bjar.plugin.api.ScoreSubmission;
@@ -77,6 +79,8 @@ public final class PluginHost {
         final List<Job> jobs = new ArrayList<>();
         final List<LoginCheck> loginChecks = new ArrayList<>();
         final List<ScoreCheck> scoreChecks = new ArrayList<>();
+        final List<AddressCheck> addressChecks = new ArrayList<>();
+        final List<NameCheck> nameChecks = new ArrayList<>();
         final List<Consumer<LoginEvent>> login = new ArrayList<>();
         final List<Consumer<ScoreEvent>> score = new ArrayList<>();
         final List<ClientFlagCheck> clientFlags = new ArrayList<>();
@@ -89,6 +93,8 @@ public final class PluginHost {
             jobs.addAll(other.jobs);
             loginChecks.addAll(other.loginChecks);
             scoreChecks.addAll(other.scoreChecks);
+            addressChecks.addAll(other.addressChecks);
+            nameChecks.addAll(other.nameChecks);
             login.addAll(other.login);
             score.addAll(other.score);
             clientFlags.addAll(other.clientFlags);
@@ -145,7 +151,7 @@ public final class PluginHost {
 
         try {
             extensions = PluginFolder.extensions(manager, id, BanchoExtension.class);
-            Registry registry = new Registry(new Context(id, folder.resolve("data").resolve(id), env, services), own);
+            Registry registry = new Registry(new Context(id, manager, folder.resolve("data").resolve(id), env, services), own);
             for (BanchoExtension extension : extensions) {
                 extension.register(registry);
             }
@@ -194,6 +200,16 @@ public final class PluginHost {
     /** Why a plugin does not want this score, or null. */
     public String scoreRefusal(ScoreSubmission score) {
         return firstRefusal("scoreCheck", all.scoreChecks, check -> check.refusal(score));
+    }
+
+    /** Why a plugin does not accept this address, or null. */
+    public String addressRefusal(String ip) {
+        return ip == null ? null : firstRefusal("addressCheck", all.addressChecks, check -> check.refusal(ip));
+    }
+
+    /** Why a plugin does not accept this name, or null. */
+    public String nameRefusal(String name) {
+        return firstRefusal("nameCheck", all.nameChecks, check -> check.refusal(name));
     }
 
     private static <T> String firstRefusal(String what, List<T> checks, Function<T, String> ask) {
@@ -268,12 +284,18 @@ public final class PluginHost {
         }
     }
 
-    private record Context(String pluginId, Path folder, UnaryOperator<String> environment, Map<Class<?>, Object> services)
+    private record Context(String pluginId, JarPluginManager manager, Path folder, UnaryOperator<String> environment, Map<Class<?>, Object> services)
             implements BanchoContext {
 
         @Override
         public Logger logger() {
             return LoggerFactory.getLogger("Plugin/" + pluginId);
+        }
+
+        @Override
+        public boolean running(String other) {
+            PluginWrapper plugin = manager.getPlugin(other);
+            return plugin != null && plugin.getPluginState() == PluginState.STARTED;
         }
 
         @Override
@@ -378,6 +400,18 @@ public final class PluginHost {
         @Override
         public BanchoPluginRegistry scoreCheck(ScoreCheck check) {
             own.scoreChecks.add(check);
+            return this;
+        }
+
+        @Override
+        public BanchoPluginRegistry addressCheck(AddressCheck check) {
+            own.addressChecks.add(check);
+            return this;
+        }
+
+        @Override
+        public BanchoPluginRegistry nameCheck(NameCheck check) {
+            own.nameChecks.add(check);
             return this;
         }
 

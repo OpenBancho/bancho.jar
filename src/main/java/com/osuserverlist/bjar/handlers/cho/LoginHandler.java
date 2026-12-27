@@ -135,8 +135,11 @@ public class LoginHandler {
         }
 
         StableClient client = clientOf(loginResponse);
-        String refusal = server.plugins.loginRefusal(
-                new LoginAttempt(userEntity.getId(), userEntity.getName(), userEntity.getPrivileges(), client));
+        String refusal = server.plugins.addressRefusal(loginResponse.getIp());
+        if (refusal == null) {
+            refusal = server.plugins.loginRefusal(
+                    new LoginAttempt(userEntity.getId(), userEntity.getName(), userEntity.getPrivileges(), client));
+        }
         if (refusal != null) {
             logger.info("Login of <{}> refused by a plugin: {}", userEntity.getName(), refusal);
             sendLoginRefusal(ctx, refusal);

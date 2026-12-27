@@ -13,6 +13,7 @@ import com.osuserverlist.bjar.modules.api.OAuthToken;
 import com.osuserverlist.bjar.modules.main.WebEngine.Host;
 import com.osuserverlist.bjar.modules.main.WebEngine.HttpMethod;
 import com.osuserverlist.bjar.modules.main.WebEngine.Path;
+import com.osuserverlist.bjar.repos.PoolRepository;
 
 import io.javalin.http.Context;
 import io.javalin.http.Handler;
@@ -118,6 +119,10 @@ public final class AccessHandler implements Handler {
         }
 
         actions.addAll(com.osuserverlist.bjar.App.server.plugins.staffActions(priv));
+
+        if (PoolRepository.mayManage(priv)) {
+            sections.add("pools");
+        }
 
         if (admin || developer) {
             sections.add("performance");

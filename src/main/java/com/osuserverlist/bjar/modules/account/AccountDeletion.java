@@ -62,7 +62,8 @@ public final class AccountDeletion {
             new String[] { "daily_challenge_scores", "user_id" },
             new String[] { "lazer_room_scores", "user_id" },
             new String[] { "ranked_play_ratings", "user_id" },
-            new String[] { "lazer_rooms", "host_id" });
+            new String[] { "lazer_rooms", "host_id" },
+            new String[] { "discord_links", "user_id" });
 
     private AccountDeletion() {
     }

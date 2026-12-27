@@ -82,6 +82,12 @@ public final class TokenHandler implements Handler {
             return;
         }
 
+        String refusal = com.osuserverlist.bjar.App.server.plugins.addressRefusal(com.osuserverlist.bjar.modules.util.ClientIp.of(ctx));
+        if (refusal != null) {
+            oauthError(ctx, 403, "access_denied", refusal);
+            return;
+        }
+
         switch (grantType) {
             case "password" -> password(ctx, params);
             case "refresh_token" -> refresh(ctx, params);

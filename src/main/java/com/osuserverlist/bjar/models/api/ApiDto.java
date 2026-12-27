@@ -1168,4 +1168,59 @@ public final class ApiDto {
         private GroupInfo group;
         private List<GroupMember> members;
     }
+
+    @Data
+    public static class PoolActionRequest {
+        /** create, update, release, hide, delete, add or remove. */
+        private String action;
+        private Integer id;
+        private String name;
+        private String description;
+        /** For add and remove, like HD2. */
+        private String pick;
+        private Integer map_id;
+    }
+
+    @Data
+    public static class PoolSummary {
+        private int id;
+        private String name;
+        private String description;
+        private boolean released;
+        private long created_at;
+        /** How many beatmaps it has. */
+        private int maps;
+    }
+
+    @Data
+    public static class PoolsResponse {
+        private String status;
+        private List<PoolSummary> pools;
+    }
+
+    @Data
+    public static class PoolMap {
+        /** Like HD2; group is its letters. */
+        private String pick;
+        private String group;
+        private int mods;
+        private boolean freemod;
+        private int map_id;
+    }
+
+    @Data
+    public static class PoolDetails {
+        private int id;
+        private String name;
+        private String description;
+        private boolean released;
+        private long created_at;
+        private List<PoolMap> maps;
+    }
+
+    @Data
+    public static class PoolResponse {
+        private String status;
+        private PoolDetails pool;
+    }
 }

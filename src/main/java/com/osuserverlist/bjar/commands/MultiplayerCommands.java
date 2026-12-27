@@ -5,6 +5,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
@@ -33,6 +34,9 @@ import com.osuserverlist.bjar.modules.main.Commands.BanchoCommand;
 import com.osuserverlist.bjar.modules.main.Commands.BanchoCommandHandler;
 import com.osuserverlist.bjar.modules.main.Commands.CommandCategory;
 import com.osuserverlist.bjar.modules.main.Commands.Session;
+import com.osuserverlist.bjar.modules.multiplayer.MatchHistory;
+import com.osuserverlist.bjar.modules.multiplayer.Pick;
+import com.osuserverlist.bjar.modules.multiplayer.Scrim;
 import com.osuserverlist.bjar.packets.client.MatchLobbyPackets;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelInfoPacket;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelJoinSuccessPacket;
@@ -40,6 +44,9 @@ import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchAbort
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchChangePasswordPacket;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchTransferHostPacket;
 import com.osuserverlist.bjar.packets.server.UtilServerPackets.GetAttentionPacket;
+import com.osuserverlist.bjar.repos.PoolRepository;
+import com.osuserverlist.bjar.repos.PoolRepository.Pool;
+import com.osuserverlist.bjar.server.MatchManager;
 
 @BanchoCommand(
         name = "!mp",
@@ -117,7 +124,7 @@ public class MultiplayerCommands extends BanchoCommandHandler {
         return match.getHostId() == sender.getId()
                 || match.getRefereeIds().contains(sender.getId())
                 || Privileges.hasAny(sender.getServerPrivileges(),
-                        Privileges.MODERATOR, Privileges.ADMINISTRATOR, Privileges.DEVELOPER);
+                        Privileges.TOURNEY_MANAGER, Privileges.MODERATOR, Privileges.ADMINISTRATOR, Privileges.DEVELOPER);
     }
 
     @MultiplayerCommand(
@@ -465,7 +472,7 @@ public class MultiplayerCommands extends BanchoCommandHandler {
             session.sendAnswer("Beatmap not found: " + beatmapId);
             return;
         }
-        int mode = beatmap.getMode() != null ? beatmap.getMode() : match.getMode();
+        Integer mode = null;
         if (args.length >= 2) {
             try {
                 int parsedMode = Integer.parseInt(args[1]);
@@ -475,19 +482,245 @@ public class MultiplayerCommands extends BanchoCommandHandler {
             } catch (NumberFormatException ignored) {
             }
         }
+        choose(match, beatmap, mode);
+        match.enqueUpdate();
+        session.sendAnswer("Changed beatmap to " + beatmap.toEmbed());
+    }
+
+    /** @param mode null for the one the beatmap is made for */
+    private static void choose(Match match, BeatmapEntity beatmap, Integer mode) {
         synchronized (match) {
             match.setBeatmapId(beatmap.getId().intValue());
             match.setBeatmapChecksum(beatmap.getMd5());
             match.setBeatmapName(beatmap.getArtist() + " - " + beatmap.getTitle() + " [" + beatmap.getVersion() + "]");
-            match.setMode(mode);
+            match.setMode(mode != null ? mode : beatmap.getMode() != null ? beatmap.getMode() : match.getMode());
             for (MatchSlot slot : match.getSlots()) {
                 if (slot.getStatus() == SlotStatus.READY.byteValue) {
                     slot.setStatus(SlotStatus.NOT_READY.byteValue);
                 }
             }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // map pools
+    // ------------------------------------------------------------------
+
+    @MultiplayerCommand(
+            name = "loadpool",
+            description = "Plays the match with a map pool.",
+            hostOrRef = true
+    )
+    public void loadpool(Player sender, Session session, String[] args, Match match) {
+        String name = String.join(" ", args).trim();
+        Pool pool = name.isEmpty() ? null : PoolRepository.find(name);
+        // A secret pool is not even confirmed to exist.
+        if (pool == null || !pool.released() && !PoolRepository.mayManage(sender.getServerPrivileges())) {
+            session.sendAnswer("Pool not found. Usage: !mp loadpool <name>");
+            return;
+        }
+        match.setPool(pool);
+        match.getBannedPicks().clear();
+        session.sendAnswer("Loaded the pool " + pool.name() + " with " + pool.maps() + " beatmaps. Choose one with !mp pick <like NM1>.");
+    }
+
+    @MultiplayerCommand(
+            name = "unloadpool",
+            description = "Plays on without the map pool.",
+            hostOrRef = true
+    )
+    public void unloadpool(Player sender, Session session, String[] args, Match match) {
+        if (match.getPool() == null) {
+            session.sendAnswer("No pool is loaded.");
+            return;
+        }
+        match.setPool(null);
+        match.getBannedPicks().clear();
+        session.sendAnswer("Removed the pool.");
+    }
+
+    @MultiplayerCommand(
+            name = "pool",
+            description = "Lists the picks of the loaded map pool."
+    )
+    public void pool(Player sender, Session session, String[] args, Match match) {
+        if (match.getPool() == null) {
+            session.sendAnswer("No pool is loaded. Load one with !mp loadpool <name>");
+            return;
+        }
+        List<String> open = new ArrayList<>();
+        List<String> banned = new ArrayList<>();
+        for (PoolRepository.Entry entry : PoolRepository.maps(match.getPool().id())) {
+            (match.getBannedPicks().contains(entry.pick().toString()) ? banned : open).add(entry.pick().toString());
+        }
+        session.sendAnswer(match.getPool().name() + ": " + (open.isEmpty() ? "nothing left to pick" : String.join(" ", open))
+                + (banned.isEmpty() ? "" : " | Banned: " + String.join(" ", banned)));
+    }
+
+    @MultiplayerCommand(
+            name = "pick",
+            description = "Chooses a beatmap of the pool and sets its mods.",
+            hostOrRef = true
+    )
+    public void pick(Player sender, Session session, String[] args, Match match) {
+        PoolRepository.Entry entry = entry(session, args, match, "pick");
+        if (entry == null) {
+            return;
+        }
+        if (match.isInProgress()) {
+            session.sendAnswer("Wait until this game is over.");
+            return;
+        }
+        if (match.getBannedPicks().contains(entry.pick().toString())) {
+            session.sendAnswer(entry.pick() + " is banned.");
+            return;
+        }
+        BeatmapEntity beatmap = session.server.osuAPIHandler.getBeatmapById(entry.mapId());
+        if (beatmap == null) {
+            session.sendAnswer("The beatmap of " + entry.pick() + " was not found: " + entry.mapId());
+            return;
+        }
+        synchronized (match) {
+            choose(match, beatmap, null);
+            match.setSpecialMode(entry.pick().freemod() ? MatchSpecialMode.FREE_MOD : MatchSpecialMode.NONE);
+            match.setMods(entry.pick().mods());
+            // What players had chosen for the last beatmap does not count for this one.
+            for (MatchSlot slot : match.getSlots()) {
+                slot.setMods(0);
+            }
             match.enqueUpdate();
         }
-        session.sendAnswer("Changed beatmap to " + beatmap.toEmbed());
+        session.sendAnswer("Picked " + entry.pick() + ": " + beatmap.toEmbed());
+    }
+
+    @MultiplayerCommand(
+            name = "banpick",
+            description = "Takes a beatmap of the pool out of this match.",
+            hostOrRef = true
+    )
+    public void banpick(Player sender, Session session, String[] args, Match match) {
+        PoolRepository.Entry entry = entry(session, args, match, "banpick");
+        if (entry != null) {
+            session.sendAnswer(match.getBannedPicks().add(entry.pick().toString()) ? "Banned " + entry.pick() + "." : entry.pick() + " is banned already.");
+        }
+    }
+
+    @MultiplayerCommand(
+            name = "unbanpick",
+            description = "Lets a banned beatmap of the pool be picked again.",
+            hostOrRef = true
+    )
+    public void unbanpick(Player sender, Session session, String[] args, Match match) {
+        PoolRepository.Entry entry = entry(session, args, match, "unbanpick");
+        if (entry != null) {
+            session.sendAnswer(match.getBannedPicks().remove(entry.pick().toString()) ? entry.pick() + " can be picked again." : entry.pick() + " is not banned.");
+        }
+    }
+
+    /** The beatmap a command names; answers itself when there is none. */
+    private static PoolRepository.Entry entry(Session session, String[] args, Match match, String command) {
+        if (match.getPool() == null) {
+            session.sendAnswer("No pool is loaded. Load one with !mp loadpool <name>");
+            return null;
+        }
+        Pick pick = args.length == 1 ? Pick.parse(args[0]) : null;
+        if (pick == null) {
+            session.sendAnswer("Usage: !mp " + command + " <like NM1, HD2 or TB1>");
+            return null;
+        }
+        PoolRepository.Entry entry = PoolRepository.map(match.getPool().id(), pick);
+        if (entry == null) {
+            session.sendAnswer("The pool has no " + pick + ".");
+        }
+        return entry;
+    }
+
+    // ------------------------------------------------------------------
+    // matches that count their points
+    // ------------------------------------------------------------------
+
+    @MultiplayerCommand(
+            name = "scrim",
+            description = "Starts a best-of match that counts its points by itself.",
+            hostOrRef = true
+    )
+    public void scrim(Player sender, Session session, String[] args, Match match) {
+        Integer bestOf = args.length == 1 ? number(new String[] { args[0].toLowerCase().replaceFirst("^bo", "") }, 0, 1, 99) : null;
+        if (bestOf == null || bestOf % 2 == 0) {
+            session.sendAnswer("Usage: !mp scrim <best of, an odd number like 7>");
+            return;
+        }
+        if (match.getScrim() != null && match.getScrim().champion() == 0) {
+            session.sendAnswer("A match is running already. End it with !mp endscrim first.");
+            return;
+        }
+        begin(session, match, bestOf);
+    }
+
+    @MultiplayerCommand(
+            name = "rematch",
+            description = "Starts the best-of match again from zero.",
+            hostOrRef = true
+    )
+    public void rematch(Player sender, Session session, String[] args, Match match) {
+        if (match.getScrim() == null) {
+            session.sendAnswer("There was no match yet. Start one with !mp scrim <best of>");
+            return;
+        }
+        begin(session, match, match.getScrim().bestOf());
+    }
+
+    private static void begin(Session session, Match match, int bestOf) {
+        if (match.isInProgress()) {
+            session.sendAnswer("Wait until this game is over.");
+            return;
+        }
+        if (match.getTeamType() == MatchTeamType.TAG_COOP) {
+            session.sendAnswer("In tag co-op everybody plays together, so nobody can win. Change that with !mp set 0 or !mp set 2.");
+            return;
+        }
+        match.setScrim(new Scrim(bestOf, match.hasTeams()));
+        session.sendAnswer("Best of " + bestOf + (match.hasTeams() ? " between Team Red and Team Blue" : "") + ": the first to "
+                + match.getScrim().needed() + (match.getScrim().needed() == 1 ? " point" : " points") + " wins. Good luck!");
+    }
+
+    @MultiplayerCommand(
+            name = "endscrim",
+            description = "Ends the best-of match.",
+            hostOrRef = true
+    )
+    public void endscrim(Player sender, Session session, String[] args, Match match) {
+        if (match.getScrim() == null) {
+            session.sendAnswer("No match is running.");
+            return;
+        }
+        String standings = MatchManager.standings(match.getScrim());
+        match.setScrim(null);
+        session.sendAnswer("Ended the match: " + standings + ".");
+    }
+
+    @MultiplayerCommand(
+            name = "points",
+            description = "Shows the score of the best-of match."
+    )
+    public void points(Player sender, Session session, String[] args, Match match) {
+        session.sendAnswer(match.getScrim() == null ? "No match is running."
+                : "Best of " + match.getScrim().bestOf() + ": " + MatchManager.standings(match.getScrim()));
+    }
+
+    @MultiplayerCommand(
+            name = "undo",
+            description = "Takes back the last point.",
+            hostOrRef = true
+    )
+    public void undo(Player sender, Session session, String[] args, Match match) {
+        int side = match.getScrim() == null ? 0 : match.getScrim().undo();
+        if (side == 0) {
+            session.sendAnswer("There is no point to take back.");
+            return;
+        }
+        MatchHistory.saveScrim(match, match.getScrim());
+        session.sendAnswer("Took a point from " + MatchManager.sideName(side) + ". Score: " + MatchManager.standings(match.getScrim()));
     }
 
     @MultiplayerCommand(

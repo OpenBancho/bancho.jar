@@ -146,6 +146,12 @@ public final class NameHandler implements Handler {
             return;
         }
 
+        String refusal = App.server.plugins.nameRefusal(name);
+        if (refusal != null) {
+            ApiAuth.badRequest(ctx, refusal);
+            return;
+        }
+
         String safeName = RegistrationService.safeNameOf(name);
 
         // The safe name is what makes two names the same account-wise, so the

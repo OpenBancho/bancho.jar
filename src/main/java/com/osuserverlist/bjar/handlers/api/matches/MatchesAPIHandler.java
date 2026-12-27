@@ -13,6 +13,7 @@ import com.osuserverlist.bjar.models.database.UserEntity;
 import com.osuserverlist.bjar.modules.main.WebEngine.Host;
 import com.osuserverlist.bjar.modules.main.WebEngine.HttpMethod;
 import com.osuserverlist.bjar.modules.main.WebEngine.Path;
+import com.osuserverlist.bjar.modules.multiplayer.Scrim;
 
 import io.ebean.DB;
 import io.ebean.SqlRow;
@@ -80,6 +81,24 @@ public class MatchesAPIHandler implements Handler {
         match.put("name", row.getString("name"));
         match.put("created_at", row.getInteger("created_at"));
         match.put("ended_at", row.getInteger("ended_at"));
+        if (row.getInteger("best_of") != null) {
+            match.put("best_of", row.getInteger("best_of"));
+            match.put("points", points(row.getString("points")));
+        }
         return match;
+    }
+
+    /** The points of a best-of match; a side is red, blue or the id of a player. */
+    private static List<Map<String, Object>> points(String saved) {
+        List<Map<String, Object>> points = new ArrayList<>();
+        for (String entry : saved.split(",")) {
+            String[] parts = entry.split(":");
+            if (parts.length == 2) {
+                int side = Integer.parseInt(parts[0]);
+                Object name = side == Scrim.RED ? "red" : side == Scrim.BLUE ? "blue" : (Object) side;
+                points.add(Map.of("side", name, "points", Integer.parseInt(parts[1])));
+            }
+        }
+        return points;
     }
 }

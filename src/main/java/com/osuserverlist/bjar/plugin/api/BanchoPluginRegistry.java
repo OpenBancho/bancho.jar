@@ -39,6 +39,15 @@ public interface BanchoPluginRegistry {
     /** Can refuse a score. When several plugins check, the first refusal counts; a check that throws refuses nothing. */
     BanchoPluginRegistry scoreCheck(ScoreCheck check);
 
+    /**
+     * Can refuse an IP address: for a login of osu!(stable) or the website, and for a new account wherever it is made.
+     * lazer.jar has the same for its own logins. When several plugins check, the first refusal counts.
+     */
+    BanchoPluginRegistry addressCheck(AddressCheck check);
+
+    /** Can refuse the name of a new account, or the new name of a player who changes it. Staff may give any name. */
+    BanchoPluginRegistry nameCheck(NameCheck check);
+
     /** Called in the background after a player has logged in. */
     BanchoPluginRegistry onLogin(Consumer<LoginEvent> listener);
 

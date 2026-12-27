@@ -14,6 +14,8 @@ import com.osuserverlist.bjar.models.osu.match.MatchType;
 import com.osuserverlist.bjar.models.osu.match.SlotStatus;
 import com.osuserverlist.bjar.modules.packets.ServerPacketEngine.ServerPacket;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchUpdatePacket;
+import com.osuserverlist.bjar.modules.multiplayer.Scrim;
+import com.osuserverlist.bjar.repos.PoolRepository;
 
 import lombok.Data;
 
@@ -54,6 +56,13 @@ public class Match {
     int gameStartedAt;
     /** Id in mp_matches, once a game was finished. */
     Integer historyId;
+
+    /** Counts the points of a best-of match, null without one. */
+    Scrim scrim;
+    /** The map pool the match is played with, null without one. */
+    PoolRepository.Pool pool;
+    /** Picks of the pool nobody may choose any more, like HD2. */
+    Set<String> bannedPicks = ConcurrentHashMap.newKeySet();
 
     ScheduledFuture<?> loadTimeoutTask;
     ScheduledFuture<?> startTimerTask;

@@ -122,6 +122,34 @@ class PluginHostTest {
     }
 
     @Test
+    void addressesAndNamesCanBeRefused() throws Exception {
+        banchoPlugin("guard", "1.0.0", "1", "r.addressCheck(ip -> { throw new IllegalStateException(); })"
+                + ".addressCheck(ip -> ip.equals(\"192.0.2.1\") ? \"banned\" : null)"
+                + ".nameCheck(name -> name.equals(\"admin\") ? \"taken\" : null);");
+        start();
+        assertEquals("banned", host.addressRefusal("192.0.2.1"));
+        assertNull(host.addressRefusal("192.0.2.2"));
+        assertNull(host.addressRefusal(null));
+        assertEquals("taken", host.nameRefusal("admin"));
+        assertNull(host.nameRefusal("peppy"));
+        host.stop();
+    }
+
+    @Test
+    void pluginsSeeEachOther() throws Exception {
+        String ask = "r.unrestrictNotice((id, name) -> name + r.context().running(name));";
+        banchoPlugin("asks", "1.0.0", "1", ask);
+        banchoPlugin("other", "1.0.0", "1", "");
+        banchoPlugin("off", "1.0.0", "1", "");
+        Files.writeString(folder().resolve("state.json"), "{\"disabled\":[\"off\"]}");
+        start();
+        assertEquals("othertrue", host.unrestrictNotice(2, "other"));
+        assertEquals("offfalse", host.unrestrictNotice(2, "off"));
+        assertEquals("missingfalse", host.unrestrictNotice(2, "missing"));
+        host.stop();
+    }
+
+    @Test
     void staffActionNeedsThePrivilege() throws Exception {
         banchoPlugin("staff", "1.0.0", "1", "r.staffAction(\"vouch\", 4096, () -> true);");
         start();

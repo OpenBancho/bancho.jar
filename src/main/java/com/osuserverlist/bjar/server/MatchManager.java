@@ -1,28 +1,34 @@
 package com.osuserverlist.bjar.server;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.osuserverlist.bjar.App;
 import com.osuserverlist.bjar.Server;
+import com.osuserverlist.bjar.models.database.UserEntity;
 import com.osuserverlist.bjar.models.essentials.Channel;
 import com.osuserverlist.bjar.models.essentials.Match;
 import com.osuserverlist.bjar.models.essentials.MatchSlot;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.models.osu.match.SlotStatus;
 import com.osuserverlist.bjar.modules.multiplayer.MatchHistory;
+import com.osuserverlist.bjar.modules.multiplayer.Scrim;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelInfoPacket;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelJoinSuccessPacket;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelRevokedPacket;
+import com.osuserverlist.bjar.packets.server.ChatServerPackets.SendMessagePacket;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.DisposeMatchPacket;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchCompletePacket;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchJoinFailPacket;
@@ -30,6 +36,7 @@ import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchJoinS
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchStartClientPacket;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchTransferHostPacket;
 import com.osuserverlist.bjar.packets.server.MultiplayerServerPackets.MatchUpdatePacket;
+import com.osuserverlist.bjar.repos.UserRepository;
 
 public class MatchManager {
     private static final Logger logger = LoggerFactory.getLogger(MatchManager.class);
@@ -249,6 +256,7 @@ public class MatchManager {
             }
             match.setInProgress(false);
             MatchHistory.saveGame(match);
+            List<String> news = countPoint(match);
             match.getPlayers().forEach(p -> {
                 p.sendPacket(new MatchCompletePacket());
                 MatchSlot slot = match.getSlot(p);
@@ -257,6 +265,71 @@ public class MatchManager {
                 }
             });
             match.enqueUpdate();
+            news.forEach(line -> announce(match, line));
+        }
+    }
+
+    /** Gives the winner of the game a point when the match is a best-of. @return what the room has to read */
+    private static List<String> countPoint(Match match) {
+        Scrim scrim = match.getScrim();
+        if (scrim == null || scrim.champion() != 0) {
+            return List.of();
+        }
+        if (scrim.teams() != match.hasTeams()) {
+            return List.of("The team mode is not the one the match started with, so this game gives no point.");
+        }
+        Scrim.Outcome outcome = Scrim.judge(match);
+        scrim.add(outcome);
+        MatchHistory.saveScrim(match, scrim);
+
+        List<String> news = new ArrayList<>();
+        news.add(outcome.winner() == 0 ? "Nobody wins this game, so there is no point."
+                : sideName(outcome.winner()) + " wins this game" + values(match, outcome) + ".");
+        int champion = scrim.champion();
+        news.add(champion != 0 ? sideName(champion) + " wins the match! Final score: " + standings(scrim) + ". For another one, use !mp rematch."
+                : "Score: " + standings(scrim) + " (first to " + scrim.needed() + ")");
+        return news;
+    }
+
+    private static String values(Match match, Scrim.Outcome outcome) {
+        if (outcome.values().size() < 2) {
+            return "";
+        }
+        String unit = switch (match.getScoringType()) {
+            case ACCURACY -> "%.2f%%";
+            case COMBO -> "%,.0fx";
+            default -> "%,.0f";
+        };
+        return outcome.values().values().stream().limit(2).map(value -> String.format(Locale.ENGLISH, unit, value))
+                .collect(Collectors.joining(" to ", " with ", ""));
+    }
+
+    /** Like "Team Red 3 - 1 Team Blue", or with more sides "a 2, b 1". */
+    public static String standings(Scrim scrim) {
+        List<Map.Entry<Integer, Integer>> points = List.copyOf(scrim.points().entrySet());
+        if (points.isEmpty()) {
+            return "nobody has a point yet";
+        }
+        if (points.size() == 2) {
+            return sideName(points.get(0).getKey()) + " " + points.get(0).getValue() + " - " + points.get(1).getValue() + " " + sideName(points.get(1).getKey());
+        }
+        return points.stream().map(side -> sideName(side.getKey()) + " " + side.getValue()).collect(Collectors.joining(", "));
+    }
+
+    public static String sideName(int side) {
+        if (side == Scrim.RED || side == Scrim.BLUE) {
+            return side == Scrim.RED ? "Team Red" : "Team Blue";
+        }
+        UserEntity user = UserRepository.findById(side);
+        return user == null ? "Player " + side : user.getName();
+    }
+
+    /** The bot says something in the chat of the room, where referees read it too. */
+    public void announce(Match match, String text) {
+        Channel channel = App.server.channelManager.get("#multi_" + match.getMatchId());
+        if (channel != null) {
+            Player bot = App.server.botPlayer;
+            channel.getPlayers().forEach(player -> player.sendPacket(new SendMessagePacket(bot.getUsername(), text, channel.getAlias(), bot.getId())));
         }
     }
 

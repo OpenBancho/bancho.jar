@@ -16,6 +16,9 @@ public interface BanchoContext {
 
     Logger logger();
 
+    /** Whether another plugin is installed and switched on, so two that do the same can keep out of each other's way. */
+    boolean running(String pluginId);
+
     /** A value of the server's environment or {@code .env} file. */
     String env(String key, String fallback);
 
