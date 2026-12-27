@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
 import org.pf4j.JarPluginManager;
@@ -37,8 +38,13 @@ import com.osuserverlist.bjar.plugin.api.BanchoExtension;
 import com.osuserverlist.bjar.plugin.api.BanchoPlayer;
 import com.osuserverlist.bjar.plugin.api.BanchoPluginRegistry;
 import com.osuserverlist.bjar.plugin.api.ClientFlagCheck;
+import com.osuserverlist.bjar.plugin.api.LoginAttempt;
+import com.osuserverlist.bjar.plugin.api.LoginCheck;
 import com.osuserverlist.bjar.plugin.api.LoginEvent;
+import com.osuserverlist.bjar.plugin.api.ScoreCheck;
 import com.osuserverlist.bjar.plugin.api.ScoreEvent;
+import com.osuserverlist.bjar.plugin.api.ScoreSubmission;
+import com.osuserverlist.bjar.plugin.api.StableClient;
 
 import io.javalin.http.Handler;
 
@@ -69,6 +75,8 @@ public final class PluginHost {
         final List<Route> routes = new ArrayList<>();
         final List<Command> commands = new ArrayList<>();
         final List<Job> jobs = new ArrayList<>();
+        final List<LoginCheck> loginChecks = new ArrayList<>();
+        final List<ScoreCheck> scoreChecks = new ArrayList<>();
         final List<Consumer<LoginEvent>> login = new ArrayList<>();
         final List<Consumer<ScoreEvent>> score = new ArrayList<>();
         final List<ClientFlagCheck> clientFlags = new ArrayList<>();
@@ -79,6 +87,8 @@ public final class PluginHost {
             routes.addAll(other.routes);
             commands.addAll(other.commands);
             jobs.addAll(other.jobs);
+            loginChecks.addAll(other.loginChecks);
+            scoreChecks.addAll(other.scoreChecks);
             login.addAll(other.login);
             score.addAll(other.score);
             clientFlags.addAll(other.clientFlags);
@@ -176,8 +186,32 @@ public final class PluginHost {
         return all.commands;
     }
 
-    public void loggedIn(BanchoPlayer player) {
-        LoginEvent event = new LoginEvent(player);
+    /** Why a plugin does not let this player in, or null. */
+    public String loginRefusal(LoginAttempt attempt) {
+        return firstRefusal("loginCheck", all.loginChecks, check -> check.refusal(attempt));
+    }
+
+    /** Why a plugin does not want this score, or null. */
+    public String scoreRefusal(ScoreSubmission score) {
+        return firstRefusal("scoreCheck", all.scoreChecks, check -> check.refusal(score));
+    }
+
+    private static <T> String firstRefusal(String what, List<T> checks, Function<T, String> ask) {
+        for (T check : checks) {
+            try {
+                String refusal = ask.apply(check);
+                if (refusal != null) {
+                    return refusal;
+                }
+            } catch (RuntimeException | LinkageError e) {
+                logger.error("A plugin failed in {}", what, e);
+            }
+        }
+        return null;
+    }
+
+    public void loggedIn(BanchoPlayer player, StableClient client) {
+        LoginEvent event = new LoginEvent(player, client);
         all.login.forEach(listener -> safely("onLogin", () -> listener.accept(event)));
     }
 
@@ -300,6 +334,16 @@ public final class PluginHost {
             }
             return Instant.ofEpochSecond(end);
         }
+
+        @Override
+        public boolean restrict(int userId, String reason) {
+            return AdminActions.restrict(0, userId, reason);
+        }
+
+        @Override
+        public boolean note(int userId, String text) {
+            return AdminActions.note(0, userId, text);
+        }
     }
 
     private record Registry(BanchoContext context, Contributions own) implements BanchoPluginRegistry {
@@ -322,6 +366,18 @@ public final class PluginHost {
                 throw new IllegalArgumentException("The job <" + name + "> needs an interval");
             }
             own.jobs.add(new Job(name, every, task));
+            return this;
+        }
+
+        @Override
+        public BanchoPluginRegistry loginCheck(LoginCheck check) {
+            own.loginChecks.add(check);
+            return this;
+        }
+
+        @Override
+        public BanchoPluginRegistry scoreCheck(ScoreCheck check) {
+            own.scoreChecks.add(check);
             return this;
         }
 

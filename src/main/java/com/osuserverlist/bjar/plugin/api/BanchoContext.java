@@ -49,4 +49,20 @@ public interface BanchoContext {
      * @throws IllegalArgumentException when there is no such account or {@code days} is below 1
      */
     Instant grantSupporter(int userId, int days, String reason);
+
+    /**
+     * Restricts an account until staff lift it, whether the player is online or not. The staff log shows it as an action of
+     * the server.
+     *
+     * @param reason shown to the player and in the staff log
+     * @return false when there is no such account
+     */
+    boolean restrict(int userId, String reason);
+
+    /**
+     * Writes a note about an account into the staff log. The player does not see it.
+     *
+     * @return false when there is no such account
+     */
+    boolean note(int userId, String text);
 }

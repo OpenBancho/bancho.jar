@@ -33,6 +33,12 @@ public interface BanchoPluginRegistry {
     /** Runs a task again and again while the server is up, first after one interval. */
     BanchoPluginRegistry job(String name, Duration every, Runnable task);
 
+    /** Can refuse a login. When several plugins check, the first refusal counts; a check that throws refuses nothing. */
+    BanchoPluginRegistry loginCheck(LoginCheck check);
+
+    /** Can refuse a score. When several plugins check, the first refusal counts; a check that throws refuses nothing. */
+    BanchoPluginRegistry scoreCheck(ScoreCheck check);
+
     /** Called in the background after a player has logged in. */
     BanchoPluginRegistry onLogin(Consumer<LoginEvent> listener);
 

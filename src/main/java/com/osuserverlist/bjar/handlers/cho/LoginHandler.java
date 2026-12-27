@@ -49,6 +49,8 @@ import com.osuserverlist.bjar.repos.RelationshipRepository;
 import com.osuserverlist.bjar.repos.StatsRepository;
 import com.osuserverlist.bjar.repos.UserRepository;
 import com.osuserverlist.bjar.plugin.OnlinePlayer;
+import com.osuserverlist.bjar.plugin.api.LoginAttempt;
+import com.osuserverlist.bjar.plugin.api.StableClient;
 
 import io.ebean.DB;
 import io.javalin.http.Context;
@@ -124,6 +126,15 @@ public class LoginHandler {
             return;
         }
 
+        StableClient client = clientOf(loginResponse);
+        String refusal = server.plugins.loginRefusal(
+                new LoginAttempt(userEntity.getId(), userEntity.getName(), userEntity.getPrivileges(), client));
+        if (refusal != null) {
+            logger.info("Login of <{}> refused by a plugin: {}", userEntity.getName(), refusal);
+            sendLoginRefusal(ctx, refusal);
+            return;
+        }
+
         // One account, one game client: whoever got in first (stable or lazer) keeps the account until
         // they leave. Tournament clients open several sessions by design and are exempt.
         var requestedVersion = OsuVersionParser.parse(loginResponse.getBuildName());
@@ -186,7 +197,7 @@ public class LoginHandler {
         logger.info("User {} logged in successfully from IP: {} Channel: {}", player, loginResponse.getIp(), channelName);
 
         scheduleBackgroundLoginTasks(server, player, userEntity, loginResponse);
-        server.executor.submit(() -> server.plugins.loggedIn(new OnlinePlayer(player)));
+        server.executor.submit(() -> server.plugins.loggedIn(new OnlinePlayer(player), client));
 
         BanchoPacketWriter writer = new BanchoPacketWriter();
         ChoHandler.handlePendingPackets(writer, player);
@@ -196,6 +207,11 @@ public class LoginHandler {
                 .contentType("application/octet-stream")
                 .result(writer.getPackets());
 
+    }
+
+    private static StableClient clientOf(LoginResponse login) {
+        return new StableClient(login.getBuildName(), login.getClientHash(), login.getIp(), login.getNetworkInterfacesHash(),
+                login.getRegistryKeyHash(), login.getDiskDriveHash(), "runningunderwine".equals(login.getNetworkInterfaces()));
     }
 
     /**

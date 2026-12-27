@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
@@ -38,6 +39,7 @@ import com.osuserverlist.bjar.repos.ScoreRepository;
 import com.osuserverlist.bjar.repos.StatsRepository;
 import com.osuserverlist.bjar.plugin.OnlinePlayer;
 import com.osuserverlist.bjar.plugin.api.ScoreEvent;
+import com.osuserverlist.bjar.plugin.api.ScoreSubmission;
 
 import io.javalin.http.Context;
 import io.javalin.http.Handler;
@@ -53,6 +55,16 @@ public class OsuSubmitModularHandler implements Handler {
     /** How long an identical submission is treated as a replay of the previous one. */
     private static final int DUPLICATE_WINDOW_SECONDS = 60;
 
+    /** Empty when it cannot be read: judging that is up to the plugins, a score alone does not need it. */
+    private static String clientHash(SubmitResponse submitResponse, byte[] aesKey) {
+        try {
+            return new String(Cryptography.withoutPadding(Cryptography.decryptRijndaelCBC(submitResponse.getClientHash(), aesKey,
+                    submitResponse.getIv())), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     @Override
     public void handle(@NotNull Context ctx) throws Exception {
         SubmitResponse submitResponse = SubmitResponse.fromContext(ctx);
@@ -63,7 +75,7 @@ public class OsuSubmitModularHandler implements Handler {
 
         byte[] decryptedBytes = Cryptography.decryptRijndaelCBC(submitResponse.getScoreEncrypted(), aesKey,
                 submitResponse.getIv());
-        String decrypted = new String(decryptedBytes, StandardCharsets.UTF_8);
+        String decrypted = new String(Cryptography.withoutPadding(decryptedBytes), StandardCharsets.UTF_8);
         String[] data = decrypted.split(":");
 
         if (data.length < 16) {
@@ -140,6 +152,16 @@ public class OsuSubmitModularHandler implements Handler {
             // with an empty body keeps the client quiet instead of showing an
             // error for what is usually a network retry.
             ctx.result("");
+            return;
+        }
+
+        String refusal = server.plugins.scoreRefusal(new ScoreSubmission(p.getId(), p.getUsername(), List.of(data),
+                submitResponse.getOsuVersion(), clientHash(submitResponse, aesKey), Objects.requireNonNullElse(submitResponse.getUniqueIds(), ""),
+                Objects.requireNonNullElse(submitResponse.getStoryboardMd5(), ""), submitResponse.getUpdatedBeatmapHash()));
+        if (refusal != null) {
+            logger.warn("A plugin refused a score of player {}: {}", p, refusal);
+            // The client does not send it again after this answer.
+            ctx.result("error: no");
             return;
         }
 

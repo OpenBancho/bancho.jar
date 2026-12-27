@@ -60,4 +60,18 @@ public class Cryptography {
        System.arraycopy(output, 0, result, 0, len);
        return result;
     }
+
+    /** Cuts off what the game client fills its last block with: n bytes that all have the value n. */
+    public static byte[] withoutPadding(byte[] text) {
+        int fill = text.length == 0 ? 0 : text[text.length - 1];
+        if (fill < 1 || fill > 32 || fill > text.length) {
+            return text;
+        }
+        for (int i = text.length - fill; i < text.length; i++) {
+            if (text[i] != fill) {
+                return text;
+            }
+        }
+        return java.util.Arrays.copyOf(text, text.length - fill);
+    }
 }

@@ -23,6 +23,8 @@ import org.junit.jupiter.api.io.TempDir;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.osuserverlist.bjar.plugin.PluginHost;
+import com.osuserverlist.bjar.plugin.api.LoginAttempt;
+import com.osuserverlist.bjar.plugin.api.ScoreSubmission;
 
 class PluginHostTest {
 
@@ -96,11 +98,26 @@ class PluginHostTest {
     void throwingListenerDoesNotEscape() throws Exception {
         banchoPlugin("rude", "1.0.0", "1", "r.onLogin(e -> { throw new IllegalStateException(); });"
                 + "r.clientFlags((p, f) -> { throw new IllegalStateException(); });"
+                + "r.loginCheck(a -> { throw new IllegalStateException(); });"
+                + "r.scoreCheck(s -> { throw new IllegalStateException(); });"
                 + "r.staffAction(\"x\", 1, () -> { throw new IllegalStateException(); });");
         start();
-        assertDoesNotThrow(() -> host.loggedIn(null));
+        assertDoesNotThrow(() -> host.loggedIn(null, null));
+        assertNull(host.loginRefusal(null), "a broken check must not lock everybody out");
+        assertNull(host.scoreRefusal(null));
         assertFalse(host.clientFlags(null, 1));
         assertTrue(host.staffActions(1).isEmpty());
+        host.stop();
+    }
+
+    @Test
+    void theFirstRefusalCounts() throws Exception {
+        banchoPlugin("strict", "1.0.0", "1", "r.loginCheck(a -> null).loginCheck(a -> \"no \" + a.name()).loginCheck(a -> \"later\");"
+                + "r.scoreCheck(s -> s.fields().isEmpty() ? \"empty\" : null);");
+        start();
+        assertEquals("no peppy", host.loginRefusal(new LoginAttempt(2, "peppy", 3, null)));
+        assertEquals("empty", host.scoreRefusal(new ScoreSubmission(2, "peppy", java.util.List.of(), "", "", "", "", "")));
+        assertNull(host.scoreRefusal(new ScoreSubmission(2, "peppy", java.util.List.of("x"), "", "", "", "", "")));
         host.stop();
     }
 
