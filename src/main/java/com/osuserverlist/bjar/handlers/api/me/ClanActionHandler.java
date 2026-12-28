@@ -34,7 +34,7 @@ public final class ClanActionHandler implements Handler {
     @Override
     @OpenApi(
         summary = "Make, join or run a clan",
-        description = "create (name, tag, description), update (name, tag, description, open), request and cancel (clan_id), accept, decline, kick, promote, demote and transfer (user_id), leave, disband. Requires the profile scope and an unrestricted account.",
+        description = "create (name, tag, description), update (name, tag, description, open, flag: null to remove the picture), request and cancel (clan_id), accept, decline, kick, promote, demote and transfer (user_id), leave, disband. Requires the profile scope and an unrestricted account.",
         tags = { "Me" },
         headers = {
             @OpenApiParam(

@@ -66,6 +66,12 @@ public final class ApiMappers {
         map.put("profile_color_secondary", user.getProfileColorSecondary());
         // The userpage is the text a player wrote about themselves in the site settings; visitors read it on the profile.
         map.put("userpage_content", user.getUserpageContent());
+        map.put("location", user.getLocation());
+        map.put("interests", user.getInterests());
+        map.put("occupation", user.getOccupation());
+        map.put("twitter", user.getTwitter());
+        map.put("discord", user.getDiscord());
+        map.put("website", user.getWebsite());
         map.put("creation_time", user.getCreationTime());
         map.put("latest_activity", user.getLatestActivity());
         return map;

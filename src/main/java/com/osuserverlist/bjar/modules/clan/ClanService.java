@@ -52,8 +52,8 @@ public final class ClanService {
         }
     }
 
-    /** What to change; null leaves a field as it is. */
-    public record Changes(String name, String tag, String description, Boolean open) {
+    /** What to change; null leaves a field as it is. The picture is uploaded, here it can only be taken away. */
+    public record Changes(String name, String tag, String description, Boolean open, boolean withoutFlag) {
 
         public static Changes of(JsonNode body) {
             JsonNode open = body.path("open");
@@ -61,7 +61,7 @@ public final class ClanService {
                 throw new Refusal(400, "open has to be true or false.");
             }
             return new Changes(text(body, "name"), text(body, "tag"), text(body, "description"),
-                    open.isBoolean() ? open.asBoolean() : null);
+                    open.isBoolean() ? open.asBoolean() : null, body.has("flag") && body.get("flag").isNull());
         }
 
         // Not ApiAuth.stringField: an empty name is a mistake to report and an empty description is a change.
@@ -428,7 +428,8 @@ public final class ClanService {
     }
 
     private static void apply(int clanId, Changes changes) {
-        if (changes.name() == null && changes.tag() == null && changes.description() == null && changes.open() == null) {
+        if (changes.name() == null && changes.tag() == null && changes.description() == null && changes.open() == null
+                && !changes.withoutFlag()) {
             throw new Refusal(400, "There is nothing to change.");
         }
 
@@ -446,9 +447,29 @@ public final class ClanService {
         } catch (DuplicateKeyException e) {
             throw new Refusal(400, TAKEN);
         }
+        if (changes.withoutFlag()) {
+            replaceFlag(clanId, null);
+        }
+    }
+
+    /** The clan of its owner. Everybody else is refused. */
+    public static int ownedBy(int userId) {
+        return asMember(userId, OWNER, (clanId, role) -> { });
+    }
+
+    /** @param flag the address of a picture that is stored already */
+    public static void setFlag(int userId, String flag) {
+        asMember(userId, OWNER, (clanId, role) -> replaceFlag(clanId, flag));
+    }
+
+    private static void replaceFlag(int clanId, String flag) {
+        String old = DB.sqlQuery("SELECT `flag` FROM `clans` WHERE `id` = :clan").setParameter("clan", clanId).findOne().getString("flag");
+        DB.sqlUpdate("UPDATE `clans` SET `flag` = :flag WHERE `id` = :clan").setParameter("flag", flag).setParameter("clan", clanId).execute();
+        ClanFlags.delete(old);
     }
 
     private static void delete(int clanId) {
+        replaceFlag(clanId, null);
         for (String sql : new String[] {
                 "UPDATE `users` SET `clan_id` = 0, `clan_priv` = 0 WHERE `clan_id` = :clan",
                 "DELETE FROM `clan_requests` WHERE `clan_id` = :clan",

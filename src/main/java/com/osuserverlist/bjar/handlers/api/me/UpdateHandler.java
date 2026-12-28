@@ -1,6 +1,7 @@
 package com.osuserverlist.bjar.handlers.api.me;
 
 import java.util.Map;
+import java.util.function.BiConsumer;
 
 import org.jetbrains.annotations.NotNull;
 
@@ -37,6 +38,14 @@ import static com.osuserverlist.bjar.handlers.api.me.MeSupport.logger;
 @Path("/api/v1/me/update")
 @WebEngine.HttpMethod("POST")
 public final class UpdateHandler implements Handler {
+
+    private static final int MAX_ABOUT_LENGTH = 100;
+
+    /** What a player tells about themselves, by the name of the field in the request. */
+    private static final Map<String, BiConsumer<UserEntity, String>> ABOUT = Map.of(
+            "location", UserEntity::setLocation, "interests", UserEntity::setInterests,
+            "occupation", UserEntity::setOccupation, "twitter", UserEntity::setTwitter,
+            "discord", UserEntity::setDiscord, "website", UserEntity::setWebsite);
 
     @Override
     @OpenApi(
@@ -144,6 +153,23 @@ public final class UpdateHandler implements Handler {
             }
 
             user.setPlayStyle(style);
+            changed = true;
+        }
+
+        for (var field : ABOUT.entrySet()) {
+            if (!body.has(field.getKey())) {
+                continue;
+            }
+
+            String text = aboutText(field.getKey(), body.get(field.getKey()).asText(""));
+            if (text == null) {
+                ApiAuth.badRequest(ctx, field.getKey().equals("website")
+                        ? "The website must be an address like https://example.com, at most " + MAX_ABOUT_LENGTH + " characters long."
+                        : field.getKey() + " may be at most " + MAX_ABOUT_LENGTH + " characters long.");
+                return;
+            }
+
+            field.getValue().accept(user, text);
             changed = true;
         }
 
@@ -306,6 +332,23 @@ public final class UpdateHandler implements Handler {
         response.put("info", ApiMappers.userInfo(user));
 
         ctx.json(response);
+    }
+
+    /** The text as it is stored, or null when it cannot be accepted. The game opens the website, so nothing but a web address may be in it. */
+    static String aboutText(String field, String raw) {
+        String text = raw.replaceAll("[\\p{Cntrl}\\p{Cf}]", "").strip();
+        if (field.equals("twitter") && text.startsWith("@")) {
+            text = text.substring(1);
+        }
+        if (field.equals("website") && !text.isEmpty()) {
+            if (!text.contains("://")) {
+                text = "https://" + text;
+            }
+            if (!text.matches("(?i)https?://[^\\s\"<>/]+\\.[^\\s\"<>]+")) {
+                return null;
+            }
+        }
+        return text.length() > MAX_ABOUT_LENGTH ? null : text;
     }
 
     /** Blank badge fields are stored as {@code null} so "no badge" has one shape. */

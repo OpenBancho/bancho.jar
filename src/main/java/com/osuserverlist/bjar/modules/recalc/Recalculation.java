@@ -103,8 +103,8 @@ public final class Recalculation {
     }
 
     /** For {@code --recalc} on the command line: comes back when it is done. */
-    public static void runHere() {
-        current = new Recalculation(true, 0);
+    public static void runHere(boolean withScores) {
+        current = new Recalculation(withScores, 0);
         current.run();
     }
 

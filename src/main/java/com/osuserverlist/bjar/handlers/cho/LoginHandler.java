@@ -465,7 +465,8 @@ public class LoginHandler {
             }
 
             if (channel.isAutoJoin()) {
-                player.sendPacket(new ChannelAutojoinPacket(channel.getName()));
+                player.sendPacket(new ChannelAutojoinPacket(channel.getName(), channel.getDescription(),
+                        channel.getPlayerCount() + 1));
                 player.sendPacket(new ChannelInfoPacket(channel.getName(), channel.getDescription(),
                         channel.getPlayerCount() + 1));
                 player.sendPacket(new ChannelJoinSuccessPacket(channel.getName()));

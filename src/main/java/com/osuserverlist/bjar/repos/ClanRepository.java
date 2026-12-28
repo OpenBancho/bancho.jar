@@ -122,7 +122,7 @@ public final class ClanRepository {
 
     /** The clan itself, or {@code null}. The owner is null while that account is restricted. */
     public static Map<String, Object> clan(int clanId) {
-        SqlRow row = DB.sqlQuery("SELECT c.`id`, c.`name`, c.`tag`, c.`description`, c.`open`, " + CREATED_AT
+        SqlRow row = DB.sqlQuery("SELECT c.`id`, c.`name`, c.`tag`, c.`description`, c.`open`, c.`flag`, " + CREATED_AT
                 + " AS created_at, u.`id` AS owner_id, u.`name` AS owner_name, u.`country` AS owner_country"
                 + " FROM `clans` c LEFT JOIN `users` u ON u.`id` = c.`owner` AND u.`priv` & 3 = 3 WHERE c.`id` = :clan")
                 .setParameter("clan", clanId)
@@ -142,6 +142,7 @@ public final class ClanRepository {
         Map<String, Object> map = publicClan(row);
         map.put("description", row.getString("description"));
         map.put("open", row.getBoolean("open"));
+        map.put("flag", row.getString("flag"));
         map.put("created_at", row.getLong("created_at"));
         map.put("owner", owner);
         return map;

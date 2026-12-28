@@ -93,7 +93,8 @@ public class App {
             PpSettings.start(App.server.performance, dotenv.get("PP_CALCULATOR"));
 
             try {
-                Recalculation.runHere();
+                // "--recalc players" leaves the pp of the scores alone.
+                Recalculation.runHere(!(args.length > 1 && args[1].equalsIgnoreCase("players")));
             } finally {
                 App.server.executor.shutdownNow();
                 database.shutdown();

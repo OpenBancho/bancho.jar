@@ -1,6 +1,8 @@
 package com.osuserverlist.bjar.repos;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalDouble;
 
 import com.osuserverlist.bjar.models.database.RatingEntity;
@@ -41,6 +43,18 @@ public final class RatingRepository {
                 .average();
 
         return average.orElse(0.0);
+    }
+
+    /** What the players of this server gave the maps of these sets on average. A set without a vote is left out. */
+    public static Map<Integer, Double> averageOfSets(List<Integer> setIds) {
+        Map<Integer, Double> averages = new HashMap<>();
+        if (!setIds.isEmpty()) {
+            DB.sqlQuery("SELECT m.set_id, AVG(r.rating) AS average FROM ratings r JOIN maps m ON m.md5 = r.map_md5"
+                    + " WHERE m.set_id IN (:sets) GROUP BY m.set_id")
+                    .setParameter("sets", setIds)
+                    .findEach(row -> averages.put(row.getInteger("set_id"), row.getDouble("average")));
+        }
+        return averages;
     }
 
     public static void save(int userId, String mapMd5, int rating) {

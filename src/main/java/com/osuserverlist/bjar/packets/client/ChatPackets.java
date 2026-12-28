@@ -105,7 +105,7 @@ public class ChatPackets {
     @ClientPacket(ClientPackets.SEND_PUBLIC_MESSAGE)
     public boolean sendPublicMessage(BanchoPacket packet, BanchoPacketReader reader, Player player) throws IOException {
        reader.readString(); // senderName
-        String message = reader.readString();
+        String message = cut(reader.readString());
         String target = reader.readString();
 
         Channel channel = resolveChannel(player, target);
@@ -154,7 +154,7 @@ public class ChatPackets {
     @ClientPacket(ClientPackets.SEND_PRIVATE_MESSAGE)
     public boolean sendPrivateMessage(BanchoPacket packet, BanchoPacketReader reader, Player player) throws IOException {
         reader.readString(); // senderName
-        String message = reader.readString();
+        String message = cut(reader.readString());
         String target = reader.readString();
 
         if (!player.canChat() || ChatSpam.stops(player)) {
@@ -214,8 +214,18 @@ public class ChatPackets {
         }
 
         Commands.processNp(player, message);
+        if (targetPlayer.isBot()) {
+            Commands.answerNp(player, message);
+        }
         Commands.processCommand(player, message, target, Set.of(player));
         return true;
+    }
+
+    private static final int LONGEST_MESSAGE = 2000;
+
+    /** The game lets nobody type that much, and everyone else would have to read it. */
+    private static String cut(String message) {
+        return message.length() <= LONGEST_MESSAGE ? message : message.substring(0, LONGEST_MESSAGE) + "... (cut)";
     }
 
     public Channel resolveChannel(Player player, String target) {

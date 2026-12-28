@@ -467,6 +467,14 @@ public final class ApiDto {
         private Integer preferred_mode;
         /** Mouse, keyboard, tablet and touch as a bitmask (0-15). */
         private Integer play_style;
+        /** These six: at most 100 characters each, empty to remove. */
+        private String location;
+        private String interests;
+        private String occupation;
+        private String twitter;
+        private String discord;
+        /** An address with http:// or https://. */
+        private String website;
         private String custom_badge_name;
         private String custom_badge_icon;
     }

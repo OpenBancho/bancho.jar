@@ -51,7 +51,15 @@ public enum ProfileContent {
                     user.setCustomBadgeName(null);
                     user.setCustomBadgeIcon(null);
                 }
-                case ABOUT -> user.setUserpageContent(null);
+                case ABOUT -> {
+                    user.setUserpageContent(null);
+                    user.setLocation("");
+                    user.setInterests("");
+                    user.setOccupation("");
+                    user.setTwitter("");
+                    user.setDiscord("");
+                    user.setWebsite("");
+                }
             }
 
             part.deleteFile(user.getId(), assets);

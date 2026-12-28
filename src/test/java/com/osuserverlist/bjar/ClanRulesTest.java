@@ -73,8 +73,8 @@ class ClanRulesTest {
     @Test
     void changesTellAbsentFromEmpty() throws Exception {
         ObjectMapper json = new ObjectMapper();
-        assertEquals(new Changes(null, null, null, null), Changes.of(json.readTree("{\"name\":null}")));
-        assertEquals(new Changes("", null, "", false),
+        assertEquals(new Changes(null, null, null, null, false), Changes.of(json.readTree("{\"name\":null}")));
+        assertEquals(new Changes("", null, "", false, false),
                 Changes.of(json.readTree("{\"name\":\"\",\"description\":\"\",\"open\":false}")));
         refused(() -> Changes.of(json.readTree("{\"open\":\"no\"}")));
         refused(() -> ClanService.idField(json.readTree("{\"user_id\":\"5\"}"), "user_id"));

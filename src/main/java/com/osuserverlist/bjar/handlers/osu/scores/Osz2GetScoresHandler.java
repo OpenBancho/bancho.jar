@@ -171,9 +171,10 @@ public class Osz2GetScoresHandler implements Handler {
 
         StringBuilder sb = new StringBuilder();
 
+        // The last two of the first line are the track number and the licence of a featured artist, read by versions from 2022 on.
         sb.append(String.format(
                 Locale.ROOT,
-                "%d|false|%d|%d|%d|0\n0\n%s - %s [%s]\n%.1f",
+                "%d|false|%d|%d|%d|0|\n0\n%s - %s [%s]\n%.1f",
                 MapWebRankedStatus.fromApproval(
                         Approval.getById(beatmap.getStatus())).getId(),
                 beatmap.getId(),

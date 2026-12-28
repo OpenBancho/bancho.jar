@@ -34,7 +34,8 @@ CREATE TABLE
 			`created_at` datetime NOT NULL,
 			`description` varchar(512) NOT NULL DEFAULT '',
 			-- 0: no new requests to join.
-			`open` tinyint (1) NOT NULL DEFAULT '1'
+			`open` tinyint (1) NOT NULL DEFAULT '1',
+			`flag` varchar(64) DEFAULT NULL
 	) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
 
 -- Players waiting for the owner or an officer of a clan to let them in.
@@ -214,8 +215,9 @@ CREATE TABLE
 		`score` int NOT NULL,
 		`lazer_score` bigint NOT NULL DEFAULT '0',
 		`lazer_mods` text DEFAULT NULL,
+		`lazer_data` text DEFAULT NULL,
 		`pp` float (9, 3) NOT NULL,
-		`acc` float (6, 3) NOT NULL,
+		`acc` double NOT NULL,
 		`max_combo` int NOT NULL,
 		`mods` int NOT NULL,
 		`n300` int NOT NULL,
@@ -253,7 +255,7 @@ CREATE TABLE
 		`pp` int UNSIGNED NOT NULL DEFAULT '0',
 		`plays` int UNSIGNED NOT NULL DEFAULT '0',
 		`playtime` int UNSIGNED NOT NULL DEFAULT '0',
-		`acc` float (6, 3) NOT NULL DEFAULT '0.000',
+		`acc` double NOT NULL DEFAULT '0',
 		`max_combo` int UNSIGNED NOT NULL DEFAULT '0',
 		`total_hits` int UNSIGNED NOT NULL DEFAULT '0',
 		`replay_views` int UNSIGNED NOT NULL DEFAULT '0',
@@ -327,6 +329,12 @@ CREATE TABLE
 			`userpage_content` varchar(2048) CHARACTER
 		SET
 			utf8mb3 COLLATE utf8mb3_general_ci DEFAULT NULL,
+			`location` varchar(100) NOT NULL DEFAULT '',
+			`interests` varchar(100) NOT NULL DEFAULT '',
+			`occupation` varchar(100) NOT NULL DEFAULT '',
+			`twitter` varchar(100) NOT NULL DEFAULT '',
+			`discord` varchar(100) NOT NULL DEFAULT '',
+			`website` varchar(100) NOT NULL DEFAULT '',
 			`api_key` char(36) DEFAULT NULL,
 			`irc_token` varchar(128) DEFAULT NULL,
 			`pm_friends_only` tinyint (1) NOT NULL DEFAULT '0',

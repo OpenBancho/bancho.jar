@@ -22,7 +22,9 @@ import com.osuserverlist.bjar.Server;
 import com.osuserverlist.bjar.models.database.BeatmapEntity;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
+import com.osuserverlist.bjar.models.osu.Mods;
 import com.osuserverlist.bjar.models.osu.Privileges;
+import com.osuserverlist.bjar.modules.osu.OsuMapDownloader;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.SendMessagePacket;
 import com.osuserverlist.bjar.plugin.OnlinePlayer;
 import com.osuserverlist.bjar.plugin.PluginHost;
@@ -135,6 +137,69 @@ public class Commands {
             sender.setLastNpBeatmapId(Long.parseLong(beatmapId));
             sender.setLastNpBeatmapSetId(Long.parseLong(beatmapSetId));
         }
+    }
+
+    private static final Map<String, Mods> NP_MODS = Map.ofEntries(Map.entry("NoFail", Mods.NoFail), Map.entry("Easy", Mods.Easy),
+            Map.entry("Hidden", Mods.Hidden), Map.entry("HardRock", Mods.HardRock), Map.entry("DoubleTime", Mods.DoubleTime),
+            Map.entry("Nightcore", Mods.Nightcore), Map.entry("HalfTime", Mods.HalfTime), Map.entry("Flashlight", Mods.Flashlight),
+            Map.entry("SpunOut", Mods.SpunOut), Map.entry("Relax", Mods.Relax), Map.entry("Autopilot", Mods.Relax2),
+            Map.entry("SuddenDeath", Mods.SuddenDeath), Map.entry("Perfect", Mods.Perfect), Map.entry("FadeIn", Mods.FadeIn),
+            Map.entry("Mirror", Mods.Mirror));
+
+    /** The mods and the mode that the game writes behind the map: {@code ...] <osu!mania> +DoubleTime |7K|}. */
+    static int[] npMode(String message, int mode) {
+        String end = message.substring(message.lastIndexOf(']') + 1);
+        int mods = 0;
+        for (Map.Entry<String, Mods> mod : NP_MODS.entrySet()) {
+            if (Pattern.compile("[+\\-~]" + mod.getKey() + "\\b").matcher(end).find()) {
+                mods |= mod.getValue().getValue();
+            }
+        }
+        if ((mods & Mods.Nightcore.getValue()) != 0) {
+            mods |= Mods.DoubleTime.getValue();
+        }
+        if (end.contains("<Taiko>")) {
+            mode = 1;
+        } else if (end.contains("<CatchTheBeat>")) {
+            mode = 2;
+        } else if (end.contains("<osu!mania>")) {
+            mode = 3;
+        }
+        return new int[] {mode, mods};
+    }
+
+    /** Whoever sends the bot a map with /np gets to know what it is worth. */
+    public static void answerNp(Player sender, String message) {
+        if (!message.startsWith("\u0001ACTION is ") || sender.getLastNpBeatmapId() == 0) {
+            return;
+        }
+        long mapId = sender.getLastNpBeatmapId();
+        int[] played = npMode(message, sender.getGameMode() % 4);
+        Session session = new Session(App.server, Set.of(sender), App.server.botPlayer.getUsername(), sender);
+        // The file of the map may have to be fetched first.
+        App.server.executor.submit(() -> {
+            byte[] file = OsuMapDownloader.downloadMap(mapId);
+            if (file == null || file.length == 0) {
+                session.sendAnswerAsDm(sender, "The pp of this map cannot be worked out, its file is not available.");
+                return;
+            }
+            BeatmapEntity map = BeatmapRepository.findById(mapId);
+            StringBuilder answer = new StringBuilder();
+            if (map != null) {
+                answer.append(map.getArtist()).append(" - ").append(map.getTitle()).append(" [").append(map.getVersion()).append("]");
+            }
+            if (played[1] != 0) {
+                answer.append(" +").append(String.join("", Mods.convertMods(played[1])));
+            }
+            for (double accuracy : new double[] {0.95, 0.98, 0.99, 1}) {
+                double pp = App.server.performance.calculate(played[0], played[1], accuracy, file);
+                answer.append(answer.isEmpty() ? "" : " | ").append(Math.round(accuracy * 100)).append("%: ").append(Math.round(pp)).append("pp");
+            }
+            if (map != null && map.getTotalLength() != null && map.getDiff() != null) {
+                answer.append(String.format(java.util.Locale.ROOT, " | %d:%02d \u2605 %.2f", map.getTotalLength() / 60, map.getTotalLength() % 60, map.getDiff()));
+            }
+            session.sendAnswerAsDm(sender, answer.toString());
+        });
     }
 
     public static void registerAnnotatedHandlers(String packageName) {

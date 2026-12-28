@@ -127,6 +127,14 @@ public class OsuSubmitModularHandler implements Handler {
             return;
         }
 
+        String impossible = impossible(s, beatmap);
+        if (impossible != null) {
+            logger.warn("Rejected an impossible score from player {} on map <{}>: {}", p, beatmap.getId(), impossible);
+            // The client does not send it again after this answer.
+            ctx.result("error: no");
+            return;
+        }
+
         s.setBeatmapId(beatmap.getId());
 
         double pp = 0.0;
@@ -317,12 +325,12 @@ public class OsuSubmitModularHandler implements Handler {
         chart1.add("chartId:beatmap");
         chart1.add("chartUrl:" + baseWebUrl + "/b/" + beatmap.getId());
         chart1.add("chartName:Beatmap Ranking");
-        chart1.add(addChart("rank", prevMapRank, rank));
-        chart1.add(addChart("score", hasPreviousBest ? bestScore.getScore() : 0, s.getScore()));
-        chart1.add(addChart("maxCombo", hasPreviousBest ? bestScore.getMax_combo() : 0, s.getMax_combo()));
-        chart1.add(addChart("accuracy", hasPreviousBest ? bestScore.getAccuracy() * 100 : 0, s.getAccuracy() * 100));
+        chart1.add(addChart("rank", hasPreviousBest ? prevMapRank : null, rank));
+        chart1.add(addChart("score", hasPreviousBest ? bestScore.getScore() : null, s.getScore()));
+        chart1.add(addChart("maxCombo", hasPreviousBest ? bestScore.getMax_combo() : null, s.getMax_combo()));
+        chart1.add(addChart("accuracy", hasPreviousBest ? bestScore.getAccuracy() * 100 : null, s.getAccuracy() * 100));
         chart1.add(
-                addChart("pp", hasPreviousBest ? (int) Math.ceil(bestScore.getPp()) : 0, (int) Math.ceil(s.getPp())));
+                addChart("pp", hasPreviousBest ? (int) Math.ceil(bestScore.getPp()) : null, (int) Math.ceil(s.getPp())));
         chart1.add("onlineScoreId:" + s.getId());
 
         List<String> chart2 = new ArrayList<>();
@@ -476,6 +484,27 @@ public class OsuSubmitModularHandler implements Handler {
                 && s.getNgeki() >= 0
                 && s.getNkatu() >= 0
                 && s.getNmiss() >= 0;
+    }
+
+    /**
+     * Whether the play cannot have happened on this map, whatever the player did. There is room for the small differences between
+     * servers in the combo of a map, and a lot of it where the objects are not those of the map (converts, mania, Target Practice).
+     *
+     * @return what is wrong, or null
+     */
+    static String impossible(Score s, BeatmapEntity beatmap) {
+        if (beatmap.getMaxCombo() == null || beatmap.getMaxCombo() <= 0) {
+            return null;
+        }
+        int mode = s.getMode();
+        boolean sameObjects = beatmap.getMode() != null && beatmap.getMode() == mode && mode != 3 && !Mods.hasMod(s.getMods(), Mods.Target);
+        long limit = sameObjects ? beatmap.getMaxCombo() + beatmap.getMaxCombo() / 50 + 5 : beatmap.getMaxCombo() * 10L + 50;
+        // Small droplets (n50 and katu in catch) are no part of the combo, and geki and katu are only hits of their own in mania.
+        long hits = (long) s.getN300() + s.getN100() + s.getNmiss() + (mode == 2 ? 0 : s.getN50()) + (mode == 3 ? s.getNgeki() + s.getNkatu() : 0);
+        if (s.getMax_combo() > limit) {
+            return "the combo is higher than the map allows";
+        }
+        return hits > limit ? "there are more hits than the map has" : null;
     }
 
     private static boolean hasIncompatibleMods(int mods) {

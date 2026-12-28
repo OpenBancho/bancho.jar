@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import org.jetbrains.annotations.NotNull;
@@ -25,6 +26,7 @@ import com.osuserverlist.bjar.modules.main.WebEngine.Path;
 import com.osuserverlist.bjar.modules.osu.BeatmapSubmissionService;
 import com.osuserverlist.bjar.repos.BeatmapRepository;
 import com.osuserverlist.bjar.repos.BssMapsetRepository;
+import com.osuserverlist.bjar.repos.RatingRepository;
 
 import io.javalin.http.Context;
 import io.javalin.http.Handler;
@@ -41,12 +43,18 @@ public class OsuSearchHandler implements Handler {
     private static final OkHttpClient CLIENT = new OkHttpClient();
     private static final Gson GSON = new Gson();
 
+    /** The fixed lists of the panel and how the mirror sorts for them. It has no ratings, so the favourites stand in for them. */
+    private static final Map<String, String> LISTS = Map.of("Newest", "", "Top Rated", "favourite_count:desc", "Most Played", "play_count:desc");
+
     @Override
     public void handle(@NotNull Context ctx) throws Exception {
         int mode = ctx.queryParamAsClass("m", Integer.class).getOrDefault(-1);
         int page = ctx.queryParamAsClass("p", Integer.class).getOrDefault(0);
         int rankedStatus = ctx.queryParamAsClass("r", Integer.class).getOrDefault(4);
-        String query = ctx.queryParam("q");
+        // The three lists of the panel arrive as if they were typed, some versions send the space as a plus.
+        String typed = ctx.queryParam("q");
+        String list = typed == null || typed.isBlank() ? "Newest" : typed.replace('+', ' ').trim();
+        String query = LISTS.containsKey(list) ? null : typed;
 
         Server server = App.server;
 
@@ -79,11 +87,10 @@ public class OsuSearchHandler implements Handler {
                 .addQueryParameter("amount", "100")
                 .addQueryParameter("offset", String.valueOf(page * 100));
 
-        if (query != null
-                && !query.equals("Newest")
-                && !query.equals("Top+Rated")
-                && !query.equals("Most+Played")) {
+        if (query != null) {
             url.addQueryParameter("query", query);
+        } else if (!LISTS.get(list).isEmpty()) {
+            url.addQueryParameter("sort", LISTS.get(list));
         }
 
         if (mode != -1) {
@@ -98,7 +105,7 @@ public class OsuSearchHandler implements Handler {
 
         // Sets submitted to this server are not known to the mirror, so they
         // are prepended to the first page of every search.
-        List<String> localSets = page == 0 ? buildLocalSets(query, mode) : List.of();
+        List<String> localSets = page == 0 && (query != null || list.equals("Newest")) ? buildLocalSets(query, mode) : List.of();
 
         Request request = new Request.Builder()
                 .url(url.build())
@@ -141,6 +148,9 @@ public class OsuSearchHandler implements Handler {
                 ret.append('\n').append(line);
             }
 
+            Map<Integer, Double> ratings = RatingRepository.averageOfSets(
+                    result.stream().map(DirectBeatmapSet::getSetID).toList());
+
             for (DirectBeatmapSet set : result) {
                 if (set.getChildrenBeatmaps() == null) {
                     continue;
@@ -176,12 +186,13 @@ public class OsuSearchHandler implements Handler {
 
                 ret.append(String.format(
                         Locale.US,
-                        "%d.osz|%s|%s|%s|%d|10.0|%s|%d|0|%d|0|0|0|%s",
+                        "%d.osz|%s|%s|%s|%d|%.1f|%s|%d|0|%d|0|0|0|%s",
                         set.getSetID(),
                         fix(set.getArtist()),
                         fix(set.getTitle()),
                         set.getCreator(),
                         set.getRankedStatus(),
+                        ratings.getOrDefault(set.getSetID(), 0d),
                         set.getLastUpdate(),
                         set.getSetID(),
                         hasVideo,
@@ -205,14 +216,7 @@ public class OsuSearchHandler implements Handler {
             return lines;
         }
 
-        String term = query;
-
-        if (term == null
-                || term.equals("Newest")
-                || term.equals("Top+Rated")
-                || term.equals("Most+Played")) {
-            term = "";
-        }
+        String term = query == null ? "" : query;
 
         try {
             for (BssMapsetEntity mapset : BssMapsetRepository.search(term, 20, 0)) {
@@ -250,12 +254,13 @@ public class OsuSearchHandler implements Handler {
 
                 lines.add(String.format(
                         Locale.US,
-                        "%d.osz|%s|%s|%s|%d|10.0|%s|%d|0|%d|0|0|0|%s",
+                        "%d.osz|%s|%s|%s|%d|%.1f|%s|%d|0|%d|0|0|0|%s",
                         mapset.getSetId(),
                         fix(mapset.getArtist()),
                         fix(mapset.getTitle()),
                         fix(mapset.getCreatorName()),
                         mapset.getStatus(),
+                        RatingRepository.averageOfSets(List.of(mapset.getSetId())).getOrDefault(mapset.getSetId(), 0d),
                         mapset.getLastUpdate() == null ? "" : mapset.getLastUpdate().toString(),
                         mapset.getSetId(),
                         Boolean.TRUE.equals(mapset.getHasVideo()) ? 1 : 0,

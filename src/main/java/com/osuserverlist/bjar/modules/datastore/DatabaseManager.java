@@ -88,8 +88,14 @@ public class DatabaseManager {
     private void ensureScoresSchema() {
         try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
             addColumn(connection, statement, "scores", "lazer_mods", "text DEFAULT NULL");
+            // What lazer knows about a play and the columns have no room for.
+            addColumn(connection, statement, "scores", "lazer_data", "text DEFAULT NULL");
+            storeFullAccuracy(connection, statement);
             // Scores that staff took away. The number of a removal is missing in the copy, so it is added after it.
             statement.executeUpdate("CREATE TABLE IF NOT EXISTS `removed_scores` LIKE `scores`");
+            if (cutsAccuracy(connection, "removed_scores")) {
+                statement.executeUpdate("ALTER TABLE `removed_scores` MODIFY COLUMN `acc` double NOT NULL");
+            }
             addColumn(connection, statement, "removed_scores", "removal_id", "int NOT NULL, ADD KEY `removed_scores_removal` (`removal_id`)");
             statement.executeUpdate("CREATE TABLE IF NOT EXISTS `score_removals` ("
                     + "`id` int NOT NULL AUTO_INCREMENT, `userid` int NOT NULL, `actor_id` int NOT NULL,"
@@ -102,6 +108,31 @@ public class DatabaseManager {
         }
     }
 
+    private static boolean cutsAccuracy(Connection connection, String table) throws SQLException {
+        try (ResultSet found = connection.getMetaData().getColumns(connection.getCatalog(), null, table, "acc")) {
+            return found.next() && "FLOAT".equalsIgnoreCase(found.getString("TYPE_NAME")) && found.getInt("DECIMAL_DIGITS") == 3;
+        }
+    }
+
+    /**
+     * The accuracy was cut to three digits (99.72 % became 99.7 %). For the plays of stable the hits tell the rest.
+     * lazer.jar does the same, whichever starts first.
+     */
+    private static void storeFullAccuracy(Connection connection, Statement statement) throws SQLException {
+        if (!cutsAccuracy(connection, "scores")) {
+            return;
+        }
+        statement.executeUpdate("ALTER TABLE `scores` MODIFY COLUMN `acc` double NOT NULL");
+        statement.executeUpdate("ALTER TABLE `stats` MODIFY COLUMN `acc` double NOT NULL DEFAULT '0'");
+        statement.executeUpdate("UPDATE `scores` SET `acc` = CASE `mode` % 4 "
+                + "WHEN 1 THEN (n300 + 0.5 * n100) / (n300 + n100 + nmiss) "
+                + "WHEN 2 THEN (n300 + n100 + n50) / (n300 + n100 + n50 + nkatu + nmiss) "
+                + "WHEN 3 THEN (300 * (n300 + ngeki) + 200 * nkatu + 100 * n100 + 50 * n50) / (300 * (n300 + ngeki + nkatu + n100 + n50 + nmiss)) "
+                + "ELSE (300 * n300 + 100 * n100 + 50 * n50) / (300 * (n300 + n100 + n50 + nmiss)) END "
+                + "WHERE `lazer_score` = 0 AND n300 + n100 + nmiss > 0");
+        logger.info("The accuracy of scores is now stored in full");
+    }
+
     /** Adds Wave 2 columns/tables on existing databases. Fresh installs get them from sql/base.sql. */
     private void ensureWave2Schema() {
         try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
@@ -110,6 +141,13 @@ public class DatabaseManager {
             addColumn(connection, statement, "users", "irc_token", "varchar(128) DEFAULT NULL");
             addColumn(connection, statement, "users", "email_verified", "tinyint(1) NOT NULL DEFAULT '1'");
             addColumn(connection, statement, "users", "pm_friends_only", "tinyint(1) NOT NULL DEFAULT '0'");
+            for (String column : new String[] {"location", "interests", "occupation", "twitter", "discord", "website"}) {
+                addColumn(connection, statement, "users", column, "varchar(100) NOT NULL DEFAULT ''");
+            }
+            addColumn(connection, statement, "clans", "flag", "varchar(64) DEFAULT NULL");
+            // By month, for the graph in osu!(lazer).
+            statement.executeUpdate("CREATE TABLE IF NOT EXISTS `replay_views` (`user_id` int NOT NULL, `month` date NOT NULL,"
+                    + " `count` int NOT NULL DEFAULT '0', PRIMARY KEY (`user_id`, `month`)) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4");
             statement.executeUpdate("CREATE TABLE IF NOT EXISTS `user_2fa_backup_codes` ("
                     + "`id` int NOT NULL AUTO_INCREMENT, `user_id` int NOT NULL, `code_hash` varchar(64) NOT NULL,"
                     + " `used_at` int NOT NULL DEFAULT '0', PRIMARY KEY (`id`),"
@@ -190,7 +228,15 @@ public class DatabaseManager {
                 return;
             }
         }
-        statement.executeUpdate("ALTER TABLE `" + table + "` ADD COLUMN `" + column + "` " + definition);
+        try {
+            statement.executeUpdate("ALTER TABLE `" + table + "` ADD COLUMN `" + column + "` " + definition);
+        } catch (SQLException e) {
+            // lazer.jar adds some of the same ones and may have been faster: 1060 is "duplicate column name".
+            if (e.getErrorCode() == 1060) {
+                return;
+            }
+            throw e;
+        }
         logger.info("Added the column <{}> to <{}>", column, table);
     }
 

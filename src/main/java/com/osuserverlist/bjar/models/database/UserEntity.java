@@ -93,6 +93,26 @@ public class UserEntity {
     @Column(name = "userpage_content", length = 2048)
     private String userpageContent;
 
+    /** What a player tells about themselves; shown on the website and on the profile in osu!(lazer). Never null, empty when not told. */
+    @Column(name = "location", length = 100, nullable = false)
+    private String location = "";
+
+    @Column(name = "interests", length = 100, nullable = false)
+    private String interests = "";
+
+    @Column(name = "occupation", length = 100, nullable = false)
+    private String occupation = "";
+
+    @Column(name = "twitter", length = 100, nullable = false)
+    private String twitter = "";
+
+    @Column(name = "discord", length = 100, nullable = false)
+    private String discord = "";
+
+    /** With http:// or https://. */
+    @Column(name = "website", length = 100, nullable = false)
+    private String website = "";
+
     @Column(name = "api_key", length = 36)
     private String apiKey;
 

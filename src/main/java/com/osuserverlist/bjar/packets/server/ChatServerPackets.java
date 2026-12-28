@@ -14,6 +14,8 @@ public class ChatServerPackets {
     @Value
     public static class ChannelAutojoinPacket implements ServerPacket {
         private String channel;
+        private String description;
+        private int userCount;
     }
 
     @Value
@@ -66,6 +68,8 @@ public class ChatServerPackets {
         public void write(ChannelAutojoinPacket packet, BanchoPacketWriter writer, Player player) {
             writer.startPacket(ServerPackets.CHANNEL_AUTO_JOIN);
             writer.writeString(packet.getChannel());
+            writer.writeString(packet.getDescription());
+            writer.writeShort(packet.getUserCount());
             writer.endPacket();
         }
     }

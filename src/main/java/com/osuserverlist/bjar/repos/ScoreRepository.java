@@ -349,7 +349,7 @@ public final class ScoreRepository {
         Long mapCount = row.getLong("map_count");
         double base = weightedPp != null ? weightedPp : 0.0;
         long count = mapCount != null ? mapCount : 0L;
-        return base + 416.6667 * (1.0 - Math.pow(0.9994, Math.min(count, 25397L)));
+        return base + (417.0 - 1.0 / 3.0) * (1.0 - Math.pow(0.995, Math.min(count, 1000L)));
     }
 
     public static double calculateWeightedAccuracy(long userId, int mode) {
