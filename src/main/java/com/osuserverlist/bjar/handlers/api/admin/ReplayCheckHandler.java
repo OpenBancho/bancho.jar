@@ -86,7 +86,7 @@ public final class ReplayCheckHandler implements Handler {
         ctx.json(body);
     }
 
-    /** With the names that fit the mode. */
+    /** With the names that fit the mode. Browsers would sort numbers like 300 and 50 anew. */
     private static Map<String, Object> counts(Counts counts, int mode) {
         Map<String, Object> map = new LinkedHashMap<>();
         switch (mode) {
@@ -101,11 +101,11 @@ public final class ReplayCheckHandler implements Handler {
                 map.put("Droplets missed", counts.katu());
             }
             default -> {
-                map.put("320", counts.geki());
-                map.put("300", counts.n300());
-                map.put("200", counts.katu());
-                map.put("100", counts.n100());
-                map.put("50", counts.n50());
+                map.put("Perfect", counts.geki());
+                map.put("Great", counts.n300());
+                map.put("Good", counts.katu());
+                map.put("Ok", counts.n100());
+                map.put("Meh", counts.n50());
             }
         }
         map.put("Misses", counts.miss());
