@@ -26,11 +26,20 @@ public final class ApiBeatmapsets {
      * @return the set, or null when no difficulty with that set id is known.
      */
     public static Map<String, Object> summary(long setId) {
-        List<BeatmapEntity> difficulties = new ArrayList<>(BeatmapRepository.findBySetId(setId));
+        List<Map<String, Object>> found = summaries(List.of(setId));
+        return found.isEmpty() ? null : found.getFirst();
+    }
 
-        if (difficulties.isEmpty()) {
-            return null;
-        }
+    /** The same for many sets at once, in the order asked for. Sets nobody knows are left out. */
+    public static List<Map<String, Object>> summaries(List<Long> setIds) {
+        Map<Long, List<BeatmapEntity>> difficulties = BeatmapRepository.findBySetIds(setIds);
+        Map<Long, BssMapsetEntity> hosted = BssMapsetRepository.findBySetIds(setIds);
+
+        return setIds.stream().filter(difficulties::containsKey)
+                .map(id -> summary(id, new ArrayList<>(difficulties.get(id)), hosted.get(id))).toList();
+    }
+
+    private static Map<String, Object> summary(long setId, List<BeatmapEntity> difficulties, BssMapsetEntity hosted) {
 
         difficulties.sort(Comparator.comparing(
                 (BeatmapEntity map) -> map.getDiff() == null ? 0f : map.getDiff()));
@@ -38,10 +47,6 @@ public final class ApiBeatmapsets {
         // The hardest difficulty carries the metadata shown for the whole set,
         // which is what osu! itself displays.
         BeatmapEntity primary = difficulties.get(difficulties.size() - 1);
-
-        BssMapsetEntity hosted = setId > 0 && setId <= Integer.MAX_VALUE
-                ? BssMapsetRepository.findBySetId((int) setId)
-                : null;
 
         long plays = 0;
         long passes = 0;

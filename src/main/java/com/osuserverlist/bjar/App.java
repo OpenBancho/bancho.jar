@@ -8,6 +8,7 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.osuserverlist.bjar.handlers.api.me.AvatarHandler;
 import com.osuserverlist.bjar.models.engine.ProductionLevel;
 import com.osuserverlist.bjar.modules.admin.ServerSettings;
 import com.osuserverlist.bjar.modules.assets.AchievementDownloader;
@@ -117,6 +118,7 @@ public class App {
             AchievementDownloader downloader = new AchievementDownloader();
             DefaultAssetsDownloader defaultAssetsDownloader = new DefaultAssetsDownloader();
             defaultAssetsDownloader.run();
+            Thread.ofVirtual().start(AvatarHandler::shrinkStored);
             downloader.run();
         } catch (IOException e) {
             logger.error("Failed to initialize data structure", e);

@@ -34,8 +34,11 @@ public final class AvatarHandler implements Handler {
     private static final int MAX_FILE_BYTES = 4 * 1024 * 1024;
     private static final int MAX_SIDE = 4096;
     private static final long MAX_PIXELS = 16_000_000L;
-    /** Longest edge of the stored avatar; the player's own proportions are kept. */
-    private static final int MAX_OUTPUT_SIDE = 512;
+    /**
+     * Longest edge of the stored avatar; the player's own proportions are kept. Both games and the website show 256 pixels
+     * at most, and every ranking page loads fifty of these.
+     */
+    private static final int MAX_OUTPUT_SIDE = 256;
     private static final java.nio.file.Path AVATAR_DIR =
             java.nio.file.Path.of("data", "assets", "avatars").toAbsolutePath().normalize();
 
@@ -139,6 +142,22 @@ public final class AvatarHandler implements Handler {
                     // Best effort cleanup after a failed move/write.
                 }
             }
+        }
+    }
+
+    /** Makes the avatars smaller that were stored before the limit was 256 pixels. */
+    public static void shrinkStored() {
+        try (var files = Files.newDirectoryStream(AVATAR_DIR, "*.png")) {
+            for (java.nio.file.Path file : files) {
+                BufferedImage picture = decodePng(Files.readAllBytes(file));
+                if (picture == null || Math.max(picture.getWidth(), picture.getHeight()) <= MAX_OUTPUT_SIDE) {
+                    continue;
+                }
+                PngPicture.store(normalise(picture), AVATAR_DIR, file.getFileName().toString());
+                MeSupport.logger.info("Made the avatar <{}> smaller", file.getFileName());
+            }
+        } catch (IOException | RuntimeException e) {
+            MeSupport.logger.warn("Could not make the stored avatars smaller", e);
         }
     }
 

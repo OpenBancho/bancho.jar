@@ -4,6 +4,9 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import org.slf4j.Logger;
@@ -58,6 +61,44 @@ public class DatabaseManager {
         ensureWave2Schema();
         ensureMatchSchema();
         ensureTournamentSchema();
+        ensureIndexes();
+    }
+
+    /** The indexes the pages and leaderboards need. The old ones were never the best choice, but every score had to be added to them. */
+    private void ensureIndexes() {
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            Set<String> scores = indexes(connection, "scores");
+            if (!scores.contains("scores_player_index")) {
+                statement.executeUpdate("ALTER TABLE `scores` ADD KEY `scores_player_index` (`userid`, `mode`, `status`, `pp`)");
+                logger.info("Added the index for the scores of a player");
+            }
+            for (String old : List.of("scores_status_index", "scores_mode_index", "scores_mods_index", "scores_score_index",
+                    "scores_map_md5_index", "scores_userid_index")) {
+                if (scores.contains(old)) {
+                    statement.executeUpdate("ALTER TABLE `scores` DROP KEY `" + old + "`");
+                    logger.info("Dropped the index <{}>, which nothing uses", old);
+                }
+            }
+            Set<String> stats = indexes(connection, "stats");
+            if (!stats.contains("stats_ranking_index")) {
+                statement.executeUpdate("ALTER TABLE `stats` ADD KEY `stats_ranking_index` (`mode`, `pp`)");
+            }
+            if (stats.contains("stats_mode_index")) {
+                statement.executeUpdate("ALTER TABLE `stats` DROP KEY `stats_mode_index`");
+            }
+        } catch (SQLException e) {
+            logger.error("The indexes could not be brought up to date, pages may be slow", e);
+        }
+    }
+
+    private static Set<String> indexes(Connection connection, String table) throws SQLException {
+        Set<String> names = new HashSet<>();
+        try (ResultSet found = connection.getMetaData().getIndexInfo(connection.getCatalog(), null, table, false, true)) {
+            while (found.next()) {
+                names.add(found.getString("INDEX_NAME"));
+            }
+        }
+        return names;
     }
 
     /** Adds what databases made before the clan pages lack. Fresh ones have it from sql/base.sql. */

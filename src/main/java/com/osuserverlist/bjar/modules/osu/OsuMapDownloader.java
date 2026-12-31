@@ -5,11 +5,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
+import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
-import com.osuserverlist.bjar.App;
 
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -24,6 +29,13 @@ public final class OsuMapDownloader {
             .connectTimeout(Duration.ofSeconds(10))
             .readTimeout(Duration.ofSeconds(30))
             .build();
+
+    private static final Map<Long, CompletableFuture<byte[]>> IN_FLIGHT = new ConcurrentHashMap<>();
+
+    /** Two at a time and never a long queue: somebody scrolling through their maps must not flood osu!. */
+    private static final ExecutorService PREFETCH = new ThreadPoolExecutor(2, 2, 30, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(20), Thread.ofPlatform().daemon().name("map-prefetch-", 0).factory(),
+            new ThreadPoolExecutor.DiscardOldestPolicy());
 
     /** Whether {@link #downloadMap} finds the file without asking another server. */
     public static boolean isStored(long mapId) {
@@ -63,28 +75,61 @@ public final class OsuMapDownloader {
                 return null;
             }
 
-            Request request = new Request.Builder()
-                    .url("https://osu.ppy.sh/osu/" + mapId)
-                    .build();
-
-            try (Response response = CLIENT.newCall(request).execute()) {
-                if (!response.isSuccessful() || response.body() == null) {
-                    return null;
-                }
-
-                byte[] data = response.body().bytes();
-                if (data.length == 0) {
-                    logger.warn("osu! has no file for map <{}>", mapId);
-                    return null;
-                }
-
-                scheduleDiskCache(mapFile, data, mapId);
-
-                return data;
-            }
+            return fetchOnce(mapId, mapFile);
         } catch (IOException e) {
             logger.error("Failed to download map with ID: " + mapId, e);
             return null;
+        }
+    }
+
+    /**
+     * Fetches the file in the background, so that it is there when the play ends. The game asks for the leaderboard of a map
+     * before every play, and the result screen used to wait for this download.
+     */
+    public static void prefetch(long mapId) {
+        if (isStored(mapId) || IN_FLIGHT.containsKey(mapId)) {
+            return;
+        }
+        PREFETCH.execute(() -> downloadMap(mapId));
+    }
+
+    /** Whoever comes second waits for the first instead of downloading the same file again. */
+    private static byte[] fetchOnce(long mapId, Path mapFile) throws IOException {
+        CompletableFuture<byte[]> mine = new CompletableFuture<>();
+        CompletableFuture<byte[]> running = IN_FLIGHT.putIfAbsent(mapId, mine);
+        if (running != null) {
+            return running.join();
+        }
+
+        byte[] data = null;
+        try {
+            data = fetch(mapId);
+            if (data != null) {
+                store(mapFile, data, mapId);
+            }
+            return data;
+        } finally {
+            IN_FLIGHT.remove(mapId);
+            mine.complete(data);
+        }
+    }
+
+    private static byte[] fetch(long mapId) throws IOException {
+        Request request = new Request.Builder()
+                .url("https://osu.ppy.sh/osu/" + mapId)
+                .build();
+
+        try (Response response = CLIENT.newCall(request).execute()) {
+            if (!response.isSuccessful() || response.body() == null) {
+                return null;
+            }
+
+            byte[] data = response.body().bytes();
+            if (data.length == 0) {
+                logger.warn("osu! has no file for map <{}>", mapId);
+                return null;
+            }
+            return data;
         }
     }
 
@@ -93,16 +138,14 @@ public final class OsuMapDownloader {
         Files.deleteIfExists(MAP_DIRECTORY.resolve(mapId + ".osu"));
     }
 
-    private static void scheduleDiskCache(Path mapFile, byte[] data, long mapId) {
-        App.server.executor.submit(() -> {
-            try {
-                // Moved into place, so that nobody reads half a file.
-                Path part = Files.createTempFile(MAP_DIRECTORY, mapId + "-", ".part");
-                Files.write(part, data);
-                Files.move(part, mapFile, StandardCopyOption.REPLACE_EXISTING);
-            } catch (IOException e) {
-                logger.error("Failed to cache downloaded map to disk for ID: " + mapId, e);
-            }
-        });
+    private static void store(Path mapFile, byte[] data, long mapId) {
+        try {
+            // Moved into place, so that nobody reads half a file.
+            Path part = Files.createTempFile(MAP_DIRECTORY, mapId + "-", ".part");
+            Files.write(part, data);
+            Files.move(part, mapFile, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            logger.error("Failed to cache downloaded map to disk for ID: " + mapId, e);
+        }
     }
 }

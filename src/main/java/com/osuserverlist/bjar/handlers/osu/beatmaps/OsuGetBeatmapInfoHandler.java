@@ -3,7 +3,11 @@ package com.osuserverlist.bjar.handlers.osu.beatmaps;
 import com.osuserverlist.bjar.handlers.osu.client.OsuWebAuth;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Stream;
 
 import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
@@ -59,6 +63,8 @@ public class OsuGetBeatmapInfoHandler implements Handler {
 
     private static final int VANILLA_MODES = 4;
 
+    private static final String[] NO_GRADES = { "N", "N", "N", "N" };
+
     @Override
     public void handle(@NotNull Context ctx) throws Exception {
         Player player = OsuWebAuth.authenticate(ctx.queryParam("u"), ctx.queryParam("h"));
@@ -76,11 +82,15 @@ public class OsuGetBeatmapInfoHandler implements Handler {
         }
 
         List<String> lines = new ArrayList<>();
+        Map<String, BeatmapEntity> byFilename = BeatmapRepository.findByFilenames(request.filenames);
+        Map<Long, BeatmapEntity> byId = BeatmapRepository.findByIds(request.ids);
+        Map<String, String[]> grades = gradesFor(player.getId(),
+                Stream.concat(byFilename.values().stream(), byId.values().stream()).map(BeatmapEntity::getMd5).distinct().toList());
 
         for (int index = 0; index < request.filenames.size(); index++) {
-            BeatmapEntity beatmap = BeatmapRepository.findByFilename(request.filenames.get(index));
+            BeatmapEntity beatmap = byFilename.get(request.filenames.get(index).toLowerCase(Locale.ROOT));
 
-            String line = formatBeatmap(index, beatmap, player.getId());
+            String line = formatBeatmap(index, beatmap, grades);
 
             if (line != null) {
                 lines.add(line);
@@ -89,9 +99,7 @@ public class OsuGetBeatmapInfoHandler implements Handler {
 
         // Rarely used by the client, but cheap to answer correctly.
         for (int i = 0; i < request.ids.size(); i++) {
-            BeatmapEntity beatmap = BeatmapRepository.findById(request.ids.get(i));
-
-            String line = formatBeatmap(request.filenames.size() + i, beatmap, player.getId());
+            String line = formatBeatmap(request.filenames.size() + i, byId.get(request.ids.get(i)), grades);
 
             if (line != null) {
                 lines.add(line);
@@ -104,7 +112,7 @@ public class OsuGetBeatmapInfoHandler implements Handler {
         ctx.status(200).result(String.join("\n", lines));
     }
 
-    private String formatBeatmap(int index, BeatmapEntity beatmap, int userId) {
+    private String formatBeatmap(int index, BeatmapEntity beatmap, Map<String, String[]> grades) {
         if (beatmap == null || beatmap.getStatus() == null) {
             return null;
         }
@@ -122,16 +130,19 @@ public class OsuGetBeatmapInfoHandler implements Handler {
                 String.valueOf(beatmap.getSetId()),
                 beatmap.getMd5(),
                 String.valueOf(osuApiStatus),
-                String.join("|", gradesFor(beatmap.getMd5(), userId)));
+                String.join("|", grades.getOrDefault(beatmap.getMd5(), NO_GRADES)));
     }
 
-    /** The player's best grade in each vanilla mode, or N where there is none. */
-    private String[] gradesFor(String mapMd5, int userId) {
-        String[] grades = { "N", "N", "N", "N" };
+    /** The player's best grades by the md5 of the map: one for each vanilla mode, N where there is none. */
+    private static Map<String, String[]> gradesFor(int userId, List<String> maps) {
+        Map<String, String[]> grades = new HashMap<>();
+        if (maps.isEmpty()) {
+            return grades;
+        }
 
         List<ScoreEntity> scores = DB.find(ScoreEntity.class)
                 .where()
-                .eq("mapMd5", mapMd5)
+                .in("mapMd5", maps)
                 .eq("user.id", userId)
                 .eq("status", STATUS_BEST)
                 .lt("mode", VANILLA_MODES)
@@ -145,7 +156,7 @@ public class OsuGetBeatmapInfoHandler implements Handler {
             }
 
             if (score.getGrade() != null) {
-                grades[mode] = score.getGrade();
+                grades.computeIfAbsent(score.getMapMd5(), md5 -> NO_GRADES.clone())[mode] = score.getGrade();
             }
         }
 

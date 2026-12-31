@@ -3,7 +3,9 @@ package com.osuserverlist.bjar.repos;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import com.osuserverlist.bjar.models.database.BeatmapEntity;
 
@@ -63,7 +65,7 @@ public class BeatmapRepository {
      * as a single query instead of one per name is the difference between a handful
      * of milliseconds and thousands of round trips.</p>
      *
-     * @return one entry per filename that matched, keyed by the filename.
+     * @return one entry per filename that matched, keyed by the filename in lower case: MySQL finds it in any spelling.
      */
     public static Map<String, BeatmapEntity> findByFilenames(Collection<String> filenames) {
         if (filenames == null || filenames.isEmpty()) {
@@ -81,10 +83,29 @@ public class BeatmapRepository {
         // Ascending order means the best candidate overwrites the weaker ones,
         // leaving the same winner findByFilename would have picked.
         for (BeatmapEntity row : rows) {
-            byFilename.put(row.getFilename(), row);
+            byFilename.put(row.getFilename().toLowerCase(Locale.ROOT), row);
         }
 
         return byFilename;
+    }
+
+    public static Map<Long, BeatmapEntity> findByIds(Collection<Long> ids) {
+        Map<Long, BeatmapEntity> byId = new HashMap<>();
+        if (!ids.isEmpty()) {
+            for (BeatmapEntity row : DB.find(BeatmapEntity.class).where().in("id", ids).findList()) {
+                byId.put(row.getId().longValue(), row);
+            }
+        }
+        return byId;
+    }
+
+    /** The difficulties of many sets in one query, by set. */
+    public static Map<Long, List<BeatmapEntity>> findBySetIds(Collection<Long> setIds) {
+        if (setIds.isEmpty()) {
+            return Map.of();
+        }
+        return DB.find(BeatmapEntity.class).where().in("setId", setIds).findList().stream()
+                .collect(Collectors.groupingBy(map -> map.getSetId().longValue()));
     }
 
     public static List<BeatmapEntity> findBySetId(long setId) {

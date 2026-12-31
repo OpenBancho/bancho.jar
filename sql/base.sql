@@ -531,21 +531,16 @@ ALTER TABLE `ratings` ADD PRIMARY KEY (`userid`, `map_md5`);
 ALTER TABLE `relationships` ADD PRIMARY KEY (`user1`, `user2`);
 
 ALTER TABLE `scores` ADD PRIMARY KEY (`id`),
-ADD KEY `scores_map_md5_index` (`map_md5`),
-ADD KEY `scores_score_index` (`score`),
 ADD KEY `scores_pp_index` (`pp`),
-ADD KEY `scores_mods_index` (`mods`),
-ADD KEY `scores_status_index` (`status`),
-ADD KEY `scores_mode_index` (`mode`),
 ADD KEY `scores_play_time_index` (`play_time`),
-ADD KEY `scores_userid_index` (`userid`),
 ADD KEY `scores_online_checksum_index` (`online_checksum`),
+ADD KEY `scores_player_index` (`userid`, `mode`, `status`, `pp`),
 ADD KEY `scores_fetch_leaderboard_generic_index` (`map_md5`, `status`, `mode`);
 
 ALTER TABLE `startups` ADD PRIMARY KEY (`id`);
 
 ALTER TABLE `stats` ADD PRIMARY KEY (`id`, `mode`),
-ADD KEY `stats_mode_index` (`mode`),
+ADD KEY `stats_ranking_index` (`mode`, `pp`),
 ADD KEY `stats_pp_index` (`pp`),
 ADD KEY `stats_tscore_index` (`tscore`),
 ADD KEY `stats_rscore_index` (`rscore`);

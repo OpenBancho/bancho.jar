@@ -14,10 +14,10 @@ import io.ebean.DB;
  * task leaves one row per player, mode and day behind, and the graph is drawn
  * from those rows.
  *
- * <p>The whole day is written by a single statement: counting the players ahead
- * of each row inside the query is far cheaper than asking the database once per
- * player, and the primary key makes a second run on the same day overwrite the
- * earlier snapshot instead of piling up.
+ * <p>The whole day is written by a single statement that ranks every mode in one
+ * go. Counting the players ahead of each row instead takes minutes with a few
+ * thousand players. The primary key makes a second run on the same day overwrite
+ * the earlier snapshot instead of piling up.
  */
 public class RankSnapshotTask implements Runnable {
 
@@ -39,11 +39,7 @@ public class RankSnapshotTask implements Runnable {
             int written = DB.sqlUpdate(
                     "REPLACE INTO `rank_history` (`userid`, `mode`, `date`, `rank`, `pp`)"
                     + " SELECT s.`id`, s.`mode`, CURDATE(),"
-                    + " (SELECT COUNT(*) + 1 FROM `stats` ahead"
-                    + "  JOIN `users` peer ON peer.`id` = ahead.`id`"
-                    + "  WHERE ahead.`mode` = s.`mode` AND ahead.`pp` > s.`pp`"
-                    + "  AND (peer.`priv` & 1) > 0),"
-                    + " s.`pp`"
+                    + " RANK() OVER (PARTITION BY s.`mode` ORDER BY s.`pp` DESC), s.`pp`"
                     + " FROM `stats` s"
                     + " JOIN `users` u ON u.`id` = s.`id`"
                     + " WHERE s.`pp` > 0 AND (u.`priv` & 1) > 0")

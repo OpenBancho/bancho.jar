@@ -1,6 +1,8 @@
 package com.osuserverlist.bjar.handlers.osu.beatmaps;
 
+import java.io.IOException;
 import java.lang.reflect.Type;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -10,6 +12,8 @@ import java.util.stream.Collectors;
 
 import org.jetbrains.annotations.NotNull;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import com.osuserverlist.bjar.App;
@@ -42,6 +46,8 @@ public class OsuSearchHandler implements Handler {
 
     private static final OkHttpClient CLIENT = new OkHttpClient();
     private static final Gson GSON = new Gson();
+    /** Nearly all of the time goes into waiting for the mirror, and everybody opens the panel with the same list. */
+    private static final Cache<String, String> ANSWERS = Caffeine.newBuilder().maximumSize(200).expireAfterWrite(Duration.ofMinutes(5)).build();
 
     /** The fixed lists of the panel and how the mirror sorts for them. It has no ratings, so the favourites stand in for them. */
     private static final Map<String, String> LISTS = Map.of("Newest", "", "Top Rated", "favourite_count:desc", "Most Played", "play_count:desc");
@@ -112,95 +118,109 @@ public class OsuSearchHandler implements Handler {
                 .get()
                 .build();
 
-        try (Response response = CLIENT.newCall(request).execute()) {
-            if (!response.isSuccessful() || response.body() == null) {
-                if (localSets.isEmpty()) {
-                    ctx.result("-1\nFailed to retrieve data from the beatmap mirror.");
-                    return;
-                }
+        String address = request.url().toString();
+        String body = ANSWERS.getIfPresent(address);
+        if (body == null) {
+            body = ask(request);
+            if (body != null) {
+                ANSWERS.put(address, body);
+            }
+        }
 
-                StringBuilder localOnly = new StringBuilder();
-                localOnly.append(localSets.size());
-
-                for (String line : localSets) {
-                    localOnly.append('\n').append(line);
-                }
-
-                ctx.contentType("text/plain");
-                ctx.result(localOnly.toString());
+        if (body == null) {
+            if (localSets.isEmpty()) {
+                ctx.result("-1\nFailed to retrieve data from the beatmap mirror.");
                 return;
             }
 
-            String body = response.body().string();
-
-            Type type = new TypeToken<List<DirectBeatmapSet>>() {
-            }.getType();
-
-            List<DirectBeatmapSet> result = GSON.fromJson(body, type);
-
-            StringBuilder ret = new StringBuilder();
-
-            int total = result.size() + localSets.size();
-
-            ret.append(total >= 100 ? "101" : total);
+            StringBuilder localOnly = new StringBuilder();
+            localOnly.append(localSets.size());
 
             for (String line : localSets) {
-                ret.append('\n').append(line);
-            }
-
-            Map<Integer, Double> ratings = RatingRepository.averageOfSets(
-                    result.stream().map(DirectBeatmapSet::getSetID).toList());
-
-            for (DirectBeatmapSet set : result) {
-                if (set.getChildrenBeatmaps() == null) {
-                    continue;
-                }
-
-                set.getChildrenBeatmaps().sort(
-                        Comparator.comparingDouble(m -> m.getDifficultyRating()));
-
-                String diffs = set.getChildrenBeatmaps().stream()
-                        .map(map -> String.format(
-                                Locale.US,
-                                "[%.2f⭐] %s {cs: %s / od: %s / ar: %s / hp: %s}@%d",
-                                map.getDifficultyRating(),
-                                fix(map.getDiffName()),
-                                map.getCS(),
-                                map.getOD(),
-                                map.getAR(),
-                                map.getHP(),
-                                map.getMode()))
-                        .collect(Collectors.joining(","));
-
-                int hasVideo;
-
-                Object hasVideoObj = set.getHasVideo();
-
-                if (hasVideoObj instanceof Boolean b) {
-                    hasVideo = b ? 1 : 0;
-                } else {
-                    hasVideo = (int) Double.parseDouble(hasVideoObj.toString());
-                }
-
-                ret.append('\n');
-
-                ret.append(String.format(
-                        Locale.US,
-                        "%d.osz|%s|%s|%s|%d|%.1f|%s|%d|0|%d|0|0|0|%s",
-                        set.getSetID(),
-                        fix(set.getArtist()),
-                        fix(set.getTitle()),
-                        set.getCreator(),
-                        set.getRankedStatus(),
-                        ratings.getOrDefault(set.getSetID(), 0d),
-                        set.getLastUpdate(),
-                        set.getSetID(),
-                        hasVideo,
-                        diffs));
+                localOnly.append('\n').append(line);
             }
 
             ctx.contentType("text/plain");
-            ctx.result(ret.toString());
+            ctx.result(localOnly.toString());
+            return;
+        }
+
+        Type type = new TypeToken<List<DirectBeatmapSet>>() {
+        }.getType();
+
+        List<DirectBeatmapSet> result = GSON.fromJson(body, type);
+
+        StringBuilder ret = new StringBuilder();
+
+        int total = result.size() + localSets.size();
+
+        ret.append(total >= 100 ? "101" : total);
+
+        for (String line : localSets) {
+            ret.append('\n').append(line);
+        }
+
+        Map<Integer, Double> ratings = RatingRepository.averageOfSets(
+                result.stream().map(DirectBeatmapSet::getSetID).toList());
+
+        for (DirectBeatmapSet set : result) {
+            if (set.getChildrenBeatmaps() == null) {
+                continue;
+            }
+
+            set.getChildrenBeatmaps().sort(
+                    Comparator.comparingDouble(m -> m.getDifficultyRating()));
+
+            String diffs = set.getChildrenBeatmaps().stream()
+                    .map(map -> String.format(
+                            Locale.US,
+                            "[%.2f⭐] %s {cs: %s / od: %s / ar: %s / hp: %s}@%d",
+                            map.getDifficultyRating(),
+                            fix(map.getDiffName()),
+                            map.getCS(),
+                            map.getOD(),
+                            map.getAR(),
+                            map.getHP(),
+                            map.getMode()))
+                    .collect(Collectors.joining(","));
+
+            int hasVideo;
+
+            Object hasVideoObj = set.getHasVideo();
+
+            if (hasVideoObj instanceof Boolean b) {
+                hasVideo = b ? 1 : 0;
+            } else {
+                hasVideo = (int) Double.parseDouble(hasVideoObj.toString());
+            }
+
+            ret.append('\n');
+
+            ret.append(String.format(
+                    Locale.US,
+                    "%d.osz|%s|%s|%s|%d|%.1f|%s|%d|0|%d|0|0|0|%s",
+                    set.getSetID(),
+                    fix(set.getArtist()),
+                    fix(set.getTitle()),
+                    set.getCreator(),
+                    set.getRankedStatus(),
+                    ratings.getOrDefault(set.getSetID(), 0d),
+                    set.getLastUpdate(),
+                    set.getSetID(),
+                    hasVideo,
+                    diffs));
+        }
+
+        ctx.contentType("text/plain");
+        ctx.result(ret.toString());
+    }
+
+    /** @return the answer of the mirror, null when it has none */
+    private static String ask(Request request) {
+        try (Response response = CLIENT.newCall(request).execute()) {
+            return response.isSuccessful() ? response.body().string() : null;
+        } catch (IOException e) {
+            return null;
         }
     }
 
@@ -219,8 +239,13 @@ public class OsuSearchHandler implements Handler {
         String term = query == null ? "" : query;
 
         try {
-            for (BssMapsetEntity mapset : BssMapsetRepository.search(term, 20, 0)) {
-                List<BeatmapEntity> maps = BeatmapRepository.findBySetId(mapset.getSetId());
+            List<BssMapsetEntity> found = BssMapsetRepository.search(term, 20, 0);
+            Map<Long, List<BeatmapEntity>> mapsBySet = BeatmapRepository.findBySetIds(
+                    found.stream().map(set -> set.getSetId().longValue()).toList());
+            Map<Integer, Double> ratings = RatingRepository.averageOfSets(found.stream().map(BssMapsetEntity::getSetId).toList());
+
+            for (BssMapsetEntity mapset : found) {
+                List<BeatmapEntity> maps = mapsBySet.get(mapset.getSetId().longValue());
 
                 if (maps == null || maps.isEmpty()) {
                     continue;
@@ -260,7 +285,7 @@ public class OsuSearchHandler implements Handler {
                         fix(mapset.getTitle()),
                         fix(mapset.getCreatorName()),
                         mapset.getStatus(),
-                        RatingRepository.averageOfSets(List.of(mapset.getSetId())).getOrDefault(mapset.getSetId(), 0d),
+                        ratings.getOrDefault(mapset.getSetId(), 0d),
                         mapset.getLastUpdate() == null ? "" : mapset.getLastUpdate().toString(),
                         mapset.getSetId(),
                         Boolean.TRUE.equals(mapset.getHasVideo()) ? 1 : 0,

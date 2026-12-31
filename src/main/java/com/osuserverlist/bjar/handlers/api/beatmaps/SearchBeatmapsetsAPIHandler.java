@@ -1,9 +1,9 @@
 package com.osuserverlist.bjar.handlers.api.beatmaps;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 import org.jetbrains.annotations.NotNull;
 
@@ -29,7 +29,7 @@ import io.javalin.openapi.OpenApiResponse;
  * GET /api/v1/search_beatmapsets - the beatmap listing behind the web frontend.
  *
  * <p>Sets are not a table of their own, so the search groups the {@code maps}
- * rows by {@code set_id} and then loads every matching set through
+ * rows by {@code set_id} and then loads the sets of the page through
  * {@link ApiBeatmapsets}. Grouping in SQL keeps the paging honest: one row of
  * the result is one set, no matter how many difficulties it has.
  *
@@ -122,43 +122,36 @@ public class SearchBeatmapsetsAPIHandler implements Handler {
             where.append(" AND `server` = :server");
         }
 
-        SqlQuery countQuery = DB.sqlQuery(
-                "SELECT COUNT(DISTINCT `set_id`) AS total FROM `maps`" + where);
-
         SqlQuery pageQuery = DB.sqlQuery(
                 "SELECT `set_id`,"
                 + " MAX(`last_update`) AS updated,"
                 + " SUM(`plays`) AS play_sum,"
                 + " MAX(`diff`) AS diff_max,"
-                + " MIN(`title`) AS title_min"
+                + " MIN(`title`) AS title_min,"
+                // Counted after the grouping, so this is the number of sets.
+                + " COUNT(*) OVER () AS total"
                 + " FROM `maps`" + where
                 + " GROUP BY `set_id`"
                 + " ORDER BY " + order
                 + " LIMIT :limit OFFSET :offset");
 
-        bind(countQuery, query, status, mode, server);
         bind(pageQuery, query, status, mode, server);
 
         pageQuery.setParameter("limit", limit);
         pageQuery.setParameter("offset", offset);
 
-        Integer total = countQuery.findOne().getInteger("total");
+        List<SqlRow> rows = pageQuery.findList();
+        Integer total = rows.isEmpty() ? null : rows.getFirst().getInteger("total");
 
-        List<Map<String, Object>> results = new ArrayList<>();
-
-        for (SqlRow row : pageQuery.findList()) {
-            Long setId = row.getLong("set_id");
-
-            if (setId == null) {
-                continue;
-            }
-
-            Map<String, Object> summary = ApiBeatmapsets.summary(setId);
-
-            if (summary != null) {
-                results.add(summary);
-            }
+        // Somebody asked for a page behind the last one, which has no row to carry the number.
+        if (total == null && offset > 0) {
+            SqlQuery countQuery = DB.sqlQuery("SELECT COUNT(DISTINCT `set_id`) AS total FROM `maps`" + where);
+            bind(countQuery, query, status, mode, server);
+            total = countQuery.findOne().getInteger("total");
         }
+
+        List<Map<String, Object>> results = ApiBeatmapsets.summaries(
+                rows.stream().map(row -> row.getLong("set_id")).filter(Objects::nonNull).toList());
 
         ctx.json(ApiPagination.envelope(offset, limit,
                 total == null ? results.size() : total, results));

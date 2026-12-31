@@ -1,6 +1,5 @@
 package com.osuserverlist.bjar;
 
-import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -21,6 +20,7 @@ import com.osuserverlist.bjar.modules.irc.IrcGateway;
 import com.osuserverlist.bjar.modules.irc.IrcPlayer;
 import com.osuserverlist.bjar.modules.irc.IrcServer;
 import com.osuserverlist.bjar.modules.main.Application.BuildInfo;
+import com.osuserverlist.bjar.modules.main.BackgroundExecutor;
 import com.osuserverlist.bjar.modules.main.Commands;
 import com.osuserverlist.bjar.modules.main.GeoLocation;
 import com.osuserverlist.bjar.modules.main.WebEngine;
@@ -60,7 +60,9 @@ public class Server {
     public ChannelManager channelManager = new ChannelManager();
     public MatchManager matchManager = new MatchManager();
     public AchievementManager achievementManager = new AchievementManager();
-    public ScheduledExecutorService executor = Executors.newScheduledThreadPool(6);
+    public ScheduledExecutorService executor = new BackgroundExecutor(6, "background");
+    /** Asks osu! about one map after the other for a minute at a time, which would hold up everything else. */
+    private final ScheduledExecutorService mapRefresher = new BackgroundExecutor(1, "map-refresh");
     public Performance performance = new Performance();
     public ServerConfig enviromentConfig = new ServerConfig();
     public PluginHost plugins = new PluginHost();
@@ -87,7 +89,7 @@ public class Server {
 
         executor.scheduleWithFixedDelay(ClientVersions::refresh, 1, 1, TimeUnit.HOURS);
         executor.scheduleWithFixedDelay(ScoreRemovals::deleteExpired, 1, 60, TimeUnit.MINUTES);
-        executor.scheduleWithFixedDelay(new MapsetRefreshTask(), 60, 5 * 60, TimeUnit.SECONDS);
+        mapRefresher.scheduleWithFixedDelay(new MapsetRefreshTask(), 60, 5 * 60, TimeUnit.SECONDS);
 
         Player botPlayer = playerManager.getBotPlayer(1);
 
@@ -158,6 +160,7 @@ public class Server {
         if (app != null) {
             app.stop(); // Gracefully stop the Javalin server
         }
+        mapRefresher.shutdownNow();
         executor.shutdown(); // Gracefully shutdown the executor service
         try {
             // Statistics and replays of the last scores are still being written, and the database is closed after this.

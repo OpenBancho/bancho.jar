@@ -21,6 +21,7 @@ import com.osuserverlist.bjar.modules.main.WebEngine.Host;
 import com.osuserverlist.bjar.modules.main.WebEngine.HttpMethod;
 import com.osuserverlist.bjar.modules.main.WebEngine.Path;
 import com.osuserverlist.bjar.packets.server.UserServerPackets.UserStatsPacket;
+import com.osuserverlist.bjar.modules.osu.OsuMapDownloader;
 import com.osuserverlist.bjar.repos.BeatmapRepository;
 import com.osuserverlist.bjar.repos.RatingRepository;
 import com.osuserverlist.bjar.repos.ScoreRepository;
@@ -85,6 +86,8 @@ public class Osz2GetScoresHandler implements Handler {
             ctx.result(byName != null ? "1|false" : "-1|false");
             return;
         }
+
+        OsuMapDownloader.prefetch(beatmap.getId());
 
         ScoreEntity ownScoreEntity = ScoreRepository.getBestScore(
                 player.getEntity(),

@@ -102,19 +102,23 @@ public class PlayerFirstPlacesAPIHandler implements Handler {
             return;
         }
 
-        Integer total = DB.sqlQuery("SELECT COUNT(*) AS total" + CONDITION)
-                .setParameter("user", user.getId())
-                .setParameter("mode", mode)
-                .findOne()
-                .getInteger("total");
-
-        List<SqlRow> rows = DB.sqlQuery("SELECT s.`id` AS score_id" + CONDITION
+        // Looking through the leaderboards is the slow part, so the number comes along with the list.
+        List<SqlRow> rows = DB.sqlQuery("SELECT s.`id` AS score_id, COUNT(*) OVER () AS total" + CONDITION
                 + " ORDER BY s.`pp` DESC LIMIT :limit OFFSET :offset")
                 .setParameter("user", user.getId())
                 .setParameter("mode", mode)
                 .setParameter("limit", limit)
                 .setParameter("offset", offset)
                 .findList();
+
+        Integer total = rows.isEmpty() ? null : rows.getFirst().getInteger("total");
+        if (total == null && offset > 0) {
+            total = DB.sqlQuery("SELECT COUNT(*) AS total" + CONDITION)
+                    .setParameter("user", user.getId())
+                    .setParameter("mode", mode)
+                    .findOne()
+                    .getInteger("total");
+        }
 
         List<Long> ids = new ArrayList<>();
 

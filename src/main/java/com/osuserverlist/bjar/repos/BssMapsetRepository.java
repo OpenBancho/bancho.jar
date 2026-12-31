@@ -1,6 +1,9 @@
 package com.osuserverlist.bjar.repos;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 import com.osuserverlist.bjar.models.database.BssMapsetEntity;
 
@@ -11,6 +14,15 @@ public class BssMapsetRepository {
 
     public static BssMapsetEntity findBySetId(int setId) {
         return DB.find(BssMapsetEntity.class, setId);
+    }
+
+    public static Map<Long, BssMapsetEntity> findBySetIds(Collection<Long> setIds) {
+        List<Integer> ids = setIds.stream().filter(id -> id > 0 && id <= Integer.MAX_VALUE).map(Long::intValue).toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        return DB.find(BssMapsetEntity.class).where().idIn(ids).findList().stream()
+                .collect(Collectors.toMap(set -> set.getSetId().longValue(), set -> set));
     }
 
     public static boolean exists(int setId) {
