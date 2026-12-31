@@ -70,6 +70,24 @@ public class ModeStats {
         return stats;
     }
 
+    /** Everything but the rank, which is kept in Redis. */
+    public void writeTo(StatsEntity statsEntity) {
+        statsEntity.setPlays(playCount);
+        statsEntity.setTotalScore(totalScore);
+        statsEntity.setRankedScore(rankedScore);
+        statsEntity.setAccuracy(accuracy);
+        statsEntity.setMaxCombo(maxCombo);
+        statsEntity.setPp(pp);
+        statsEntity.setTotalHits(totalHits);
+        statsEntity.setPlaytime(playtime);
+
+        statsEntity.setXhCount(xhCount);
+        statsEntity.setXCount(xCount);
+        statsEntity.setShCount(shCount);
+        statsEntity.setSCount(sCount);
+        statsEntity.setACount(aCount);
+    }
+
     /** Upper bound for a single play, used to drop nonsense durations. */
     private static final int MAX_PLAY_SECONDS = 6 * 60 * 60;
 

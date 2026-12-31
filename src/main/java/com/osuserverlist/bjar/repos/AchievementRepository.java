@@ -33,14 +33,12 @@ public final class AchievementRepository {
                 .exists();
     }
 
+    /** Does nothing when the player has it already, for example from lazer. */
     public static void unlock(UserEntity user, AchievementEntity achievement) {
-
-        UserAchievementEntity entity = new UserAchievementEntity();
-        entity.setId(new UserAchievementId(user.getId(), achievement.getId()));
-        entity.setUser(user);
-        entity.setAchievement(achievement);
-
-        DB.save(entity);
+        DB.sqlUpdate("INSERT IGNORE INTO `user_achievements` (`userid`, `achid`) VALUES (:user, :achievement)")
+                .setParameter("user", user.getId())
+                .setParameter("achievement", achievement.getId())
+                .execute();
     }
 
     public static void remove(UserEntity user, AchievementEntity achievement) {

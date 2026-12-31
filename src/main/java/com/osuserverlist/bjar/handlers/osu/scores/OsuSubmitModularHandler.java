@@ -236,6 +236,15 @@ public class OsuSubmitModularHandler implements Handler {
         scoreEntity.setGrade(s.getGrade());
         scoreEntity.setPerfect(s.isPerfect());
 
+        int modeValue = realGameMode.getValue();
+        boolean countsForPp = isPersonalBest && (beatmap.getStatus() == 1 || beatmap.getStatus() == 2);
+        List<AchievementEntity> newlyUnlocked = newlyUnlocked(server, p, s, beatmap);
+        ModeStats oldStats;
+        ModeStats playerStats;
+        double totalPp = 0.0;
+
+        // The score, the statistics and the medals are stored together or not at all. When it fails, the client gets an error
+        // and sends the score again.
         try (Transaction transaction = DB.beginTransaction()) {
             ScoreRepository.save(scoreEntity);
             // Demote the old personal best to passed non-PB so mod leaderboards still see it.
@@ -243,16 +252,43 @@ public class OsuSubmitModularHandler implements Handler {
                 bestScoreEntity.setStatus(1);
                 ScoreRepository.save(bestScoreEntity);
             }
+            // The queries below have to see both.
+            transaction.flush();
+            s.setId(scoreEntity.getId());
+
+            // From the database and not from the session, which misses what the player did in lazer since the login.
+            StatsEntity statsEntity = StatsRepository.findForUpdate(p.getId(), modeValue);
+            boolean firstOfMode = statsEntity == null;
+            if (firstOfMode) {
+                statsEntity = new StatsEntity();
+                statsEntity.setId(new StatsId(p.getId(), modeValue));
+            }
+            oldStats = ModeStats.fromEntity(statsEntity, modeValue, p);
+            playerStats = new ModeStats(oldStats);
+
+            playerStats.addScore(s);
+            if (countsForPp) {
+                totalPp = ScoreRepository.calculateWeightedPp(p.getId(), modeValue);
+                playerStats.applyPersonalBest(
+                        s,
+                        hasPreviousBest ? bestScore.getScore() : 0L,
+                        hasPreviousBest ? bestScore.getGrade() : null,
+                        totalPp,
+                        ScoreRepository.calculateWeightedAccuracy(p.getId(), modeValue));
+            }
+            playerStats.writeTo(statsEntity);
+            if (firstOfMode) {
+                StatsRepository.save(statsEntity);
+            } else {
+                StatsRepository.update(statsEntity);
+            }
+
+            newlyUnlocked.forEach(achievement -> AchievementRepository.unlock(p.getEntity(), achievement));
             transaction.commit();
         }
 
-        Long newScoreId = scoreEntity.getId();
-        if (newScoreId == null) {
-            ctx.status(500).result("Failed to retrieve score ID.");
-            return;
-        }
-
-        s.setId(newScoreId);
+        p.getModeStats()[modeValue] = playerStats;
+        newlyUnlocked.forEach(achievement -> p.getUnlockedAchievements().add(achievement.getId()));
 
         // The counters of the map itself. Every submission is a play, only
         // a finished one is a pass. Nothing ever called these, so every map
@@ -288,31 +324,11 @@ public class OsuSubmitModularHandler implements Handler {
             }
         }
 
-        int modeValue = realGameMode.getValue();
-        ModeStats playerStats = p.getModeStats()[modeValue];
-        if (playerStats == null) {
-            playerStats = new ModeStats();
-            playerStats.setMode(modeValue);
-            p.getModeStats()[modeValue] = playerStats;
-        }
-        ModeStats oldStats = new ModeStats(playerStats); // deep-copy before mutation
-
-        playerStats.addScore(s);
-        if (isPersonalBest && (beatmap.getStatus() == 1 || beatmap.getStatus() == 2)) {
-            double totalPp = ScoreRepository.calculateWeightedPp(p.getId(), modeValue);
-            double weightedAcc = ScoreRepository.calculateWeightedAccuracy(p.getId(), modeValue);
-            playerStats.applyPersonalBest(
-                    s,
-                    hasPreviousBest ? bestScore.getScore() : 0L,
-                    hasPreviousBest ? bestScore.getGrade() : null,
-                    totalPp,
-                    weightedAcc);
-            if (Privileges.has(p.getServerPrivileges(), Privileges.UNRESTRICTED)) {
-                Redis.getClient().zadd("bjar:leaderboard:" + modeValue, totalPp, String.valueOf(p.getId()));
-                Long redisRank = Redis.getClient().zrevrank("bjar:leaderboard:" + modeValue,
-                        String.valueOf(p.getId()));
-                playerStats.setGlobalRank((redisRank != null ? Math.toIntExact(redisRank) : -1) + 1);
-            }
+        if (countsForPp && Privileges.has(p.getServerPrivileges(), Privileges.UNRESTRICTED)) {
+            Redis.getClient().zadd("bjar:leaderboard:" + modeValue, totalPp, String.valueOf(p.getId()));
+            Long redisRank = Redis.getClient().zrevrank("bjar:leaderboard:" + modeValue,
+                    String.valueOf(p.getId()));
+            playerStats.setGlobalRank((redisRank != null ? Math.toIntExact(redisRank) : -1) + 1);
         }
 
         p.sendPacket(new UserStatsPacket(p));
@@ -355,27 +371,9 @@ public class OsuSubmitModularHandler implements Handler {
             chart2.add(addChart("pp", (int) Math.ceil(playerStats.getPp()), (int) Math.ceil(playerStats.getPp())));
         }
 
-        List<AchievementEntity> newlyUnlocked = new ArrayList<>();
-        List<String> achievementStr = new ArrayList<>();
-
-        for (AchievementEntity achievement : server.achievementManager.getAll()) {
-            if (!s.isPassed())
-                break;
-            if (p.getUnlockedAchievements().contains(achievement.getId()))
-                continue;
-
-            if (MevlParser.evaluate(achievement.getConditionCompiled(), s, beatmap)) {
-                p.getUnlockedAchievements().add(achievement.getId());
-                newlyUnlocked.add(achievement);
-
-                achievementStr.add(
-                        achievement.getFile()
-                                + "+"
-                                + achievement.getName()
-                                + "+"
-                                + achievement.getDescription());
-            }
-        }
+        List<String> achievementStr = newlyUnlocked.stream()
+                .map(achievement -> achievement.getFile() + "+" + achievement.getName() + "+" + achievement.getDescription())
+                .toList();
 
         chart2.add("achievements-new:" + String.join("/", achievementStr));
 
@@ -400,65 +398,39 @@ public class OsuSubmitModularHandler implements Handler {
 
         ctx.result(String.join("\n", responseLines));
 
-        scheduleBackgroundSubmitTasks(server, p, s, realGameMode, playerStats, replayBytes, newlyUnlocked,
-                beatmap.getMd5());
-
+        server.executor.submit(() -> {
+            saveReplay(s, replayBytes);
+            server.plugins.scoreStored(new ScoreEvent(new OnlinePlayer(p), s.getId(), beatmap.getMd5(), modeValue,
+                    s.getMods(), (float) s.getPp(), s.isPassed()));
+        });
     }
 
-    /**
-     * Save replay file, update player stats, and persist any newly unlocked
-     * achievements in the background.
-     * This is done asynchronously to avoid blocking the main request thread.
-     */
-    private void scheduleBackgroundSubmitTasks(Server server, Player p, Score s, GameMode realGameMode,
-            ModeStats playerStats, byte[] replayBytes, List<AchievementEntity> newlyUnlocked,
-            String beatmapMd5) {
-        server.executor.submit(() -> {
-            try {
-                if (replayBytes != null && replayBytes.length > 0) {
-                    java.nio.file.Path replayPath = App.replaysDir().resolve(s.getId() + ".osr");
-                    Files.createDirectories(replayPath.getParent());
-                    Files.write(replayPath, replayBytes);
-                }
-            } catch (Exception e) {
-                logger.error("Error saving replay file for score {}: {}", s.getId(), e.getMessage());
+    /** The medals the player gets for this play. */
+    private static List<AchievementEntity> newlyUnlocked(Server server, Player p, Score s, BeatmapEntity beatmap) {
+        List<AchievementEntity> unlocked = new ArrayList<>();
+        if (!s.isPassed()) {
+            return unlocked;
+        }
+        for (AchievementEntity achievement : server.achievementManager.getAll()) {
+            if (!p.getUnlockedAchievements().contains(achievement.getId())
+                    && MevlParser.evaluate(achievement.getConditionCompiled(), s, beatmap)) {
+                unlocked.add(achievement);
             }
+        }
+        return unlocked;
+    }
 
-            StatsEntity statsEntity = StatsRepository.find(p.getId(), realGameMode.getValue());
-            boolean firstOfMode = statsEntity == null;
-            if (firstOfMode) {
-                statsEntity = new StatsEntity();
-                statsEntity.setId(new StatsId(p.getId(), realGameMode.getValue()));
-            }
-            statsEntity.setPlays(playerStats.getPlayCount());
-            statsEntity.setTotalScore(playerStats.getTotalScore());
-            statsEntity.setRankedScore(playerStats.getRankedScore());
-            statsEntity.setAccuracy(playerStats.getAccuracy());
-            statsEntity.setMaxCombo(playerStats.getMaxCombo());
-            statsEntity.setPp(playerStats.getPp());
-            statsEntity.setTotalHits(playerStats.getTotalHits());
-            statsEntity.setPlaytime(playerStats.getPlaytime());
-            statsEntity.setXhCount(playerStats.getXhCount());
-            statsEntity.setXCount(playerStats.getXCount());
-            statsEntity.setShCount(playerStats.getShCount());
-            statsEntity.setSCount(playerStats.getSCount());
-            statsEntity.setACount(playerStats.getACount());
-            if (firstOfMode) {
-                StatsRepository.save(statsEntity);
-            } else {
-                StatsRepository.update(statsEntity);
-            }
-
-            if (!newlyUnlocked.isEmpty()) {
-                for (AchievementEntity achievement : newlyUnlocked) {
-                    AchievementRepository.unlock(p.getEntity(), achievement);
-                }
-            }
-
-            server.plugins.scoreStored(new ScoreEvent(new OnlinePlayer(p), s.getId(), beatmapMd5, realGameMode.getValue(),
-                    s.getMods(), (float) s.getPp(), s.isPassed()));
-
-        });
+    private static void saveReplay(Score s, byte[] replayBytes) {
+        if (replayBytes == null || replayBytes.length == 0) {
+            return;
+        }
+        try {
+            java.nio.file.Path replayPath = App.replaysDir().resolve(s.getId() + ".osr");
+            Files.createDirectories(replayPath.getParent());
+            Files.write(replayPath, replayBytes);
+        } catch (Exception e) {
+            logger.error("Error saving replay file for score {}", s.getId(), e);
+        }
     }
 
     /**

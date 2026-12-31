@@ -535,7 +535,7 @@ public final class ScoreRemovals {
         }
         StatsEntity stats = StatsRepository.find(userId, mode);
         for (Player player : AdminActions.sessionsOf(userId)) {
-            // The session writes its own numbers back with the next score, so it needs the new ones.
+            // The game of the player shows the numbers of the session.
             if (mode < player.getModeStats().length) {
                 player.getModeStats()[mode] = ModeStats.fromEntity(stats, mode, player);
             }

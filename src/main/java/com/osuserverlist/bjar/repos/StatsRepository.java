@@ -13,6 +13,14 @@ public class StatsRepository {
         return DB.find(StatsEntity.class, new StatsId(userId, mode));
     }
 
+    /** Keeps lazer.jar from changing the row until the transaction ends. Only makes sense inside of one. */
+    public static StatsEntity findForUpdate(int userId, int mode) {
+        return DB.find(StatsEntity.class)
+                .setId(new StatsId(userId, mode))
+                .forUpdate()
+                .findOne();
+    }
+
     public static List<StatsEntity> findByUser(int userId) {
         return DB.find(StatsEntity.class)
                 .where()
