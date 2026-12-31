@@ -368,6 +368,7 @@ CREATE TABLE IF NOT EXISTS `mp_matches` (
   `name` varchar(100) NOT NULL,
   `created_at` int NOT NULL,
   `ended_at` int DEFAULT NULL,
+  `lazer` tinyint(1) NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
@@ -402,8 +403,30 @@ CREATE TABLE IF NOT EXISTS `mp_scores` (
   `nkatu` int NOT NULL,
   `nmiss` int NOT NULL,
   `passed` tinyint(1) NOT NULL,
+  `lazer_mods` varchar(100) DEFAULT NULL,
   PRIMARY KEY (`game_id`, `user_id`),
   KEY `idx_mp_scores_user` (`user_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `chat_log` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `channel` varchar(64) NOT NULL,
+  `user_id` int NOT NULL,
+  `message` varchar(2100) NOT NULL,
+  `sent_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `chat_log_channel` (`channel`, `id`),
+  KEY `chat_log_user` (`user_id`),
+  KEY `chat_log_sent` (`sent_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `username_history` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `user_id` int NOT NULL,
+  `name` varchar(32) NOT NULL,
+  `changed_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `username_history_user` (`user_id`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `bss_mapsets` (

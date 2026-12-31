@@ -1,5 +1,6 @@
 package com.osuserverlist.bjar.modules.calculations;
 
+import com.osuserverlist.shared.pp.PpSystem;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

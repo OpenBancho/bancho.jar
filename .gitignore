@@ -22,3 +22,7 @@
 
 # Installed plugins
 /plugins/
+
+# The shared code, see build.gradle.kts
+!/libs/
+!/libs/openbancho-shared-*.jar

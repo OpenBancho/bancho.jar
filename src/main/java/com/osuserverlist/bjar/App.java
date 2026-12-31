@@ -145,6 +145,7 @@ public class App {
             config.setCaptchaProvider(dotenv.get("CAPTCHA_PROVIDER", "NONE"));
             config.setCaptchaSecretKey(dotenv.get("CAPTCHA_SECRET_KEY", ""));
 
+            config.setChatLogDays(Integer.parseInt(dotenv.get("CHAT_LOG_DAYS", "14")));
             config.setIrcEnabled(Boolean.parseBoolean(dotenv.get("IRC_ENABLED", "false")));
             config.setIrcPort(Integer.parseInt(dotenv.get("IRC_PORT", "6667")));
 

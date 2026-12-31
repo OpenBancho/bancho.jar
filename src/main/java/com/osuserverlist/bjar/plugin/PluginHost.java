@@ -1,5 +1,6 @@
 package com.osuserverlist.bjar.plugin;
 
+import com.osuserverlist.shared.plugin.PluginFolder;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.UncheckedIOException;
@@ -30,7 +31,7 @@ import com.osuserverlist.bjar.handlers.api.oauth.ApiAuth;
 import com.osuserverlist.bjar.models.osu.Privileges;
 import com.osuserverlist.bjar.modules.admin.AdminActions;
 import com.osuserverlist.bjar.modules.api.OAuthToken;
-import com.osuserverlist.bjar.plugin.PluginFolder.Status;
+import com.osuserverlist.shared.plugin.PluginFolder.Status;
 import com.osuserverlist.bjar.plugin.api.AddressCheck;
 import com.osuserverlist.bjar.plugin.api.BanchoCaller;
 import com.osuserverlist.bjar.plugin.api.BanchoCommand;

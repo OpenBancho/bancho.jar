@@ -13,6 +13,7 @@ import com.osuserverlist.bjar.Server;
 import com.osuserverlist.bjar.handlers.osu.social.OsuReportHandler;
 import com.osuserverlist.bjar.models.essentials.Channel;
 import com.osuserverlist.bjar.models.essentials.Player;
+import com.osuserverlist.bjar.modules.chat.ChatLog;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.SendMessagePacket;
 import com.osuserverlist.bjar.models.database.UserEntity;
 import com.osuserverlist.bjar.modules.main.GeoLocation;
@@ -136,6 +137,7 @@ public final class CrossServerBridge {
                 if (username.isEmpty() || message.isEmpty()) {
                     return;
                 }
+                ChatLog.add(channelName, userId, message);
                 SendMessagePacket packet = new SendMessagePacket(username, message, channelName, userId);
                 channel.getPlayers().forEach(p -> {
                     if (!p.isBot()) {

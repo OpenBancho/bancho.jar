@@ -23,7 +23,7 @@ import io.javalin.openapi.OpenApi;
 import io.javalin.openapi.OpenApiParam;
 import io.javalin.openapi.OpenApiResponse;
 
-/** GET /api/v1/get_matches: played multiplayer matches of the stable client, newest first, of everybody or of one player. */
+/** GET /api/v1/get_matches: played multiplayer matches of both games, newest first, of everybody or of one player. */
 @Host({"api.", "server", ""})
 @Path("/api/v1/get_matches")
 @HttpMethod("GET")
@@ -32,7 +32,7 @@ public class MatchesAPIHandler implements Handler {
     @Override
     @OpenApi(
         summary = "Multiplayer matches",
-        description = "Played multiplayer matches of the stable client, newest first.",
+        description = "Played multiplayer matches of both games, newest first.",
         tags = { "Matches" },
         queryParams = {
             @OpenApiParam(name = "id", type = Integer.class, description = "Only matches of the player with this id."),
@@ -81,6 +81,7 @@ public class MatchesAPIHandler implements Handler {
         match.put("name", row.getString("name"));
         match.put("created_at", row.getInteger("created_at"));
         match.put("ended_at", row.getInteger("ended_at"));
+        match.put("lazer", row.getBoolean("lazer"));
         if (row.getInteger("best_of") != null) {
             match.put("best_of", row.getInteger("best_of"));
             match.put("points", points(row.getString("points")));

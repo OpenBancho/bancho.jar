@@ -18,6 +18,7 @@ import com.osuserverlist.bjar.modules.main.WebEngine.Path;
 import com.osuserverlist.bjar.packets.server.UtilServerPackets.NotificationPacket;
 import com.osuserverlist.bjar.repos.LogRepository;
 import com.osuserverlist.bjar.repos.UserRepository;
+import com.osuserverlist.bjar.repos.UsernameHistory;
 
 import io.ebean.DB;
 import io.javalin.http.Context;
@@ -171,6 +172,7 @@ public final class NameHandler implements Handler {
         user.setName(name);
         user.setSafeName(safeName);
         UserRepository.save(user);
+        UsernameHistory.add(user.getId(), previous, name);
 
         LogRepository.write(user.getId(), user.getId(), LOG_ACTION,
                 "Changed name from " + previous + " to " + name);

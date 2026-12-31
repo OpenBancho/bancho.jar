@@ -95,6 +95,7 @@ public final class AccessHandler implements Handler {
             sections.add("moderation");
             sections.add("appeals");
             sections.add("logs");
+            sections.add("chat");
         }
 
         if (moderator) {

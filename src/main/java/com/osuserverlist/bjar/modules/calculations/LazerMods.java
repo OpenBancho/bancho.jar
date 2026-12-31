@@ -1,5 +1,6 @@
 package com.osuserverlist.bjar.modules.calculations;
 
+import com.osuserverlist.shared.pp.PpPlay;
 import java.util.Set;
 
 /** Which mods of osu!(lazer) still give pp. The rule of lazer.jar ({@code UserResponseBuilder.isScoreRankedForPp}); change both. */

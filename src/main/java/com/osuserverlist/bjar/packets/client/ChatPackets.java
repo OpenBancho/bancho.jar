@@ -17,6 +17,7 @@ import com.osuserverlist.bjar.models.essentials.Match;
 import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.models.osu.Privileges;
 import com.osuserverlist.bjar.modules.chat.ChatSpam;
+import com.osuserverlist.bjar.modules.chat.ChatLog;
 import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
 import com.osuserverlist.bjar.modules.main.Commands;
 import com.osuserverlist.bjar.modules.packets.BanchoPacketReader;
@@ -143,6 +144,7 @@ public class ChatPackets {
 
         // Before the bot answers, or lazer would get the answer first.
         CrossServerBridge.publishChatMessage(channel.getName(), player.getId(), player.getUsername(), message);
+        ChatLog.add(channel.getName(), player.getId(), message);
 
         Commands.processNp(player, message);
         Commands.processCommand(player, message, target, channel.getPlayers());

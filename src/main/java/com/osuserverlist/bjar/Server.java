@@ -16,6 +16,7 @@ import com.osuserverlist.bjar.modules.admin.ServerSettings;
 import com.osuserverlist.bjar.modules.calculations.Performance;
 import com.osuserverlist.bjar.modules.calculations.PpSettings;
 import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
+import com.osuserverlist.bjar.modules.chat.ChatLog;
 import com.osuserverlist.bjar.modules.irc.IrcGateway;
 import com.osuserverlist.bjar.modules.irc.IrcPlayer;
 import com.osuserverlist.bjar.modules.irc.IrcServer;
@@ -89,6 +90,7 @@ public class Server {
 
         executor.scheduleWithFixedDelay(ClientVersions::refresh, 1, 1, TimeUnit.HOURS);
         executor.scheduleWithFixedDelay(ScoreRemovals::deleteExpired, 1, 60, TimeUnit.MINUTES);
+        executor.scheduleWithFixedDelay(ChatLog::deleteExpired, 2, 60, TimeUnit.MINUTES);
         mapRefresher.scheduleWithFixedDelay(new MapsetRefreshTask(), 60, 5 * 60, TimeUnit.SECONDS);
 
         Player botPlayer = playerManager.getBotPlayer(1);
@@ -252,6 +254,7 @@ public class Server {
         private String captchaProvider;
         private String captchaSecretKey;
 
+        private int chatLogDays;
         private boolean ircEnabled;
         private int ircPort;
 

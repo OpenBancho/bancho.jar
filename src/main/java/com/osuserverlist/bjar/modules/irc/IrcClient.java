@@ -27,6 +27,7 @@ import com.osuserverlist.bjar.models.essentials.Player;
 import com.osuserverlist.bjar.models.osu.Privileges;
 import com.osuserverlist.bjar.modules.account.EmailVerification;
 import com.osuserverlist.bjar.modules.chat.ChatSpam;
+import com.osuserverlist.bjar.modules.chat.ChatLog;
 import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
 import com.osuserverlist.bjar.modules.main.Commands;
 import com.osuserverlist.bjar.modules.main.Cryptography;
@@ -739,6 +740,7 @@ public class IrcClient implements Runnable {
         });
 
         CrossServerBridge.publishChatMessage(outTarget, player.getId(), player.getUsername(), message);
+        ChatLog.add(outTarget, player.getId(), message);
 
         Commands.processNp(player, message);
         Commands.processCommand(player, message, outTarget, channel.getPlayers());

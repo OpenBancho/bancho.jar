@@ -18,7 +18,7 @@ import com.osuserverlist.bjar.modules.admin.AdminActions;
 import com.osuserverlist.bjar.modules.admin.ScoreRemovals;
 import com.osuserverlist.bjar.modules.calculations.LazerMods;
 import com.osuserverlist.bjar.modules.calculations.PpSettings;
-import com.osuserverlist.bjar.modules.calculations.PpSystem;
+import com.osuserverlist.shared.pp.PpSystem;
 import com.osuserverlist.bjar.modules.osu.OsuMapDownloader;
 import com.osuserverlist.bjar.repos.UserRepository;
 

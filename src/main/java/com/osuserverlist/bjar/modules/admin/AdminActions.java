@@ -35,6 +35,7 @@ import com.osuserverlist.bjar.repos.LogRepository;
 import com.osuserverlist.bjar.repos.ScoreRepository;
 import com.osuserverlist.bjar.repos.StatsRepository;
 import com.osuserverlist.bjar.repos.UserRepository;
+import com.osuserverlist.bjar.repos.UsernameHistory;
 
 import io.ebean.DB;
 import io.ebean.SqlRow;
@@ -412,10 +413,12 @@ public final class AdminActions {
         }
 
         String newName = name.trim();
+        String previous = user.getName();
 
         user.setName(newName);
         user.setSafeName(newName.toLowerCase(Locale.ROOT).replace(' ', '_'));
         UserRepository.save(user);
+        UsernameHistory.add(userId, previous, newName);
 
         for (Player player : sessionsOf(userId)) {
             player.setUsername(newName);

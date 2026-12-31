@@ -1,5 +1,7 @@
 package com.osuserverlist.bjar.modules.calculations;
 
+import com.osuserverlist.shared.pp.PpSystem;
+import com.osuserverlist.shared.pp.PpPlay;
 import java.io.IOException;
 import java.util.concurrent.TimeUnit;
 

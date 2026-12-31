@@ -8,7 +8,7 @@ import com.osuserverlist.bjar.handlers.api.oauth.ApiAuth;
 import com.osuserverlist.bjar.models.api.ApiDto;
 import com.osuserverlist.bjar.modules.api.OAuthToken;
 import com.osuserverlist.bjar.modules.calculations.PpSettings;
-import com.osuserverlist.bjar.modules.calculations.PpSystem;
+import com.osuserverlist.shared.pp.PpSystem;
 import com.osuserverlist.bjar.modules.main.WebEngine;
 import com.osuserverlist.bjar.modules.main.WebEngine.Host;
 import com.osuserverlist.bjar.modules.main.WebEngine.Path;

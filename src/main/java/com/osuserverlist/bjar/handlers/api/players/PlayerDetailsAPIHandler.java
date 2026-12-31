@@ -19,6 +19,7 @@ import com.osuserverlist.bjar.modules.main.WebEngine.Path;
 import com.osuserverlist.bjar.repos.ClanRepository;
 import com.osuserverlist.bjar.repos.GroupRepository;
 import com.osuserverlist.bjar.repos.StatsRepository;
+import com.osuserverlist.bjar.repos.UsernameHistory;
 
 import io.javalin.http.Context;
 import io.javalin.http.Handler;
@@ -80,6 +81,7 @@ public class PlayerDetailsAPIHandler implements Handler {
             // Not a stored column: counted from the friend relationships
             // pointing at this account.
             info.put("followers", ApiProfile.followers(user.getId()));
+            info.put("previous_names", UsernameHistory.of(user.getId(), user.getName()));
 
             // The groups the account belongs to: the badges the page shows.
             info.put("groups", GroupRepository.publicGroupsOf(user.getId()));

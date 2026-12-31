@@ -79,6 +79,8 @@ dependencies {
 
     implementation("com.mysql:mysql-connector-j:$mysqlVersion")
     implementation("com.zaxxer:HikariCP:$hikariVersion")
+    // Made by shared/build.sh in bjar-docker: the code that is the same in all three servers
+    implementation(fileTree("libs") { include("openbancho-shared-*.jar") })
     implementation("io.ebean:ebean:$ebeanVersion")
     annotationProcessor("io.ebean:querybean-generator:$ebeanVersion")
 

@@ -55,6 +55,8 @@ public final class AccountDeletion {
             new String[] { "user_2fa_backup_codes", "user_id" },
             new String[] { "appeals", "user_id" },
             new String[] { "mp_scores", "user_id" },
+            new String[] { "chat_log", "user_id" },
+            new String[] { "username_history", "user_id" },
             new String[] { "score_pins", "user_id" },
             new String[] { "beatmapset_ratings", "user_id" },
             new String[] { "beatmap_tag_votes", "user_id" },

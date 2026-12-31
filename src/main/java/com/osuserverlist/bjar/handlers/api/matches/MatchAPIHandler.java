@@ -29,7 +29,7 @@ public class MatchAPIHandler implements Handler {
     @Override
     @OpenApi(
         summary = "Multiplayer match",
-        description = "A multiplayer match of the stable client with its games and their scores.",
+        description = "A multiplayer match of either game with its games and their scores.",
         tags = { "Matches" },
         queryParams = { @OpenApiParam(name = "id", type = Integer.class, description = "Match id, from get_matches.") },
         responses = {
@@ -58,6 +58,9 @@ public class MatchAPIHandler implements Handler {
             }
             entry.put("score", score.getLong("score"));
             entry.put("passed", score.getBoolean("passed"));
+            // Set in lazer, where many mods have no bit in the number above.
+            String lazerMods = score.getString("lazer_mods");
+            entry.put("lazer_mods", lazerMods == null ? null : lazerMods.isEmpty() ? List.of() : List.of(lazerMods.split(",")));
             scores.computeIfAbsent(score.getInteger("game_id"), key -> new ArrayList<>()).add(entry);
         }
 
