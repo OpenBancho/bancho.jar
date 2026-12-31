@@ -57,6 +57,7 @@ public final class AccountDeletion {
             new String[] { "mp_scores", "user_id" },
             new String[] { "chat_log", "user_id" },
             new String[] { "username_history", "user_id" },
+            new String[] { "tournament_players", "user_id" },
             new String[] { "score_pins", "user_id" },
             new String[] { "beatmapset_ratings", "user_id" },
             new String[] { "beatmap_tag_votes", "user_id" },
@@ -94,6 +95,9 @@ public final class AccountDeletion {
             if (present.contains("lazer_comments")) {
                 // The row stays without its text, so the answers of others keep their place.
                 execute("UPDATE `lazer_comments` SET `message` = '', `deleted_at` = COALESCE(`deleted_at`, NOW()) WHERE `user_id` = :user", userId);
+            }
+            if (present.contains("beatmap_discussions")) {
+                execute("UPDATE `beatmap_discussions` SET `message` = '', `deleted_at` = COALESCE(`deleted_at`, NOW()) WHERE `user_id` = :user", userId);
             }
             for (String[] table : TABLES) {
                 if (present.contains(table[0])) {

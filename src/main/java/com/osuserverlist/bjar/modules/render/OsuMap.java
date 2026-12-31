@@ -6,7 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * An osu!standard beatmap, reduced to what the replay renderer draws: difficulty, timing, hit objects (with slider
+ * A beatmap, reduced to what the replay renderer draws and the replay check plays: difficulty, timing, hit objects (with slider
  * paths already flattened to polylines), combo colours and the background file name.
  */
 public final class OsuMap {
@@ -14,6 +14,8 @@ public final class OsuMap {
     public static final int CIRCLE = 0;
     public static final int SLIDER = 1;
     public static final int SPINNER = 2;
+    /** A long note of mania. */
+    public static final int HOLD = 3;
 
     public static final class Obj {
         public int type;
@@ -29,6 +31,11 @@ public final class OsuMap {
         public int slides = 1;
         public double pixelLength;
         public double spanDuration;
+        /** Of the red line, without the slider velocity next to it. */
+        public double beatLength;
+        public double velocity = 1;
+        /** Where the last point it was drawn with is, which is not always its end. */
+        public double lastPointX;
         public double[] px = new double[0];
         public double[] py = new double[0];
         /** Cumulative length of every polyline vertex, same size as px. */
@@ -90,6 +97,10 @@ public final class OsuMap {
         }
     }
 
+    /** The mode the map was made for: 0 osu!, 1 taiko, 2 catch, 3 mania. */
+    public int mode;
+    /** Version of the file format. */
+    public int format = 14;
     public String artist = "", title = "", version = "", creator = "";
     public String audioFile = "";
     public String backgroundFile = "";
@@ -117,6 +128,13 @@ public final class OsuMap {
             String line = raw.strip();
 
             if (line.isEmpty() || line.startsWith("//")) {
+                continue;
+            }
+
+            int version = line.indexOf("osu file format v");
+
+            if (version >= 0) {
+                m.format = Integer.parseInt(line.substring(version + 17).strip());
                 continue;
             }
 
@@ -157,6 +175,8 @@ public final class OsuMap {
 
         if (p[0].equals("AudioFilename")) {
             audioFile = p[1];
+        } else if (p[0].equals("Mode")) {
+            mode = Integer.parseInt(p[1]);
         } else if (p[0].equals("StackLeniency")) {
             stackLeniency = Double.parseDouble(p[1]);
         } else if (p[0].equals("SampleSet")) {
@@ -222,6 +242,10 @@ public final class OsuMap {
 
         if (isUninherited) {
             uninherited.add(new double[] { time, beatLength });
+            // A red line also ends the slider velocity before it, unless a green one stands at the same time.
+            if (inherited.isEmpty() || inherited.getLast()[0] < time) {
+                inherited.add(new double[] { time, 1 });
+            }
         } else {
             double mult = beatLength < 0 ? Math.min(10, Math.max(0.1, -100.0 / beatLength)) : 1;
             inherited.add(new double[] { time, mult });
@@ -292,6 +316,9 @@ public final class OsuMap {
             o.type = SPINNER;
             o.endTime = Double.parseDouble(p[5]);
             hitSample(o, p.length > 6 ? p[6] : "");
+        } else if ((type & 128) != 0) {
+            o.type = HOLD;
+            o.endTime = Double.parseDouble(p[5].split(":")[0]);
         } else {
             return;
         }
@@ -376,13 +403,16 @@ public final class OsuMap {
             }
         }
 
-        double beat = beatLengthAt(o.time);
-        double velocity = sliderMultiplier * 100 * velocityAt(o.time);
+        double beat = o.beatLength = beatLengthAt(o.time);
+        o.velocity = velocityAt(o.time);
+        o.lastPointX = pts.getLast()[0];
+        double velocity = sliderMultiplier * 100 * o.velocity;
         o.spanDuration = o.pixelLength / velocity * beat;
         o.endTime = o.time + o.spanDuration * o.slides;
 
         // Ticks sit every (beat / tickRate) of travel; none within a hair of the ends.
-        double tickSpan = beat / sliderTickRate;
+        // In old maps the slider velocity does not move the ticks along.
+        double tickSpan = beat / sliderTickRate / (format < 8 ? o.velocity : 1);
 
         if (tickSpan > 0) {
             for (double t = tickSpan; t < o.spanDuration - 10; t += tickSpan) {

@@ -408,6 +408,53 @@ CREATE TABLE IF NOT EXISTS `mp_scores` (
   KEY `idx_mp_scores_user` (`user_id`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
+CREATE TABLE IF NOT EXISTS `tournaments` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `name` varchar(80) NOT NULL,
+  `description` varchar(2000) NOT NULL DEFAULT '',
+  `mode` tinyint NOT NULL DEFAULT '0',
+  `team_size` tinyint NOT NULL DEFAULT '1',
+  `best_of` tinyint NOT NULL DEFAULT '7',
+  `pool_id` int DEFAULT NULL,
+  `state` varchar(10) NOT NULL DEFAULT 'DRAFT',
+  `created_at` bigint NOT NULL,
+  `created_by` int NOT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `tournament_teams` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `tournament_id` int NOT NULL,
+  `name` varchar(40) NOT NULL,
+  `seed` smallint NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  KEY `tournament_teams_tournament` (`tournament_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `tournament_players` (
+  `team_id` int NOT NULL,
+  `user_id` int NOT NULL,
+  `place` tinyint NOT NULL DEFAULT '0',
+  PRIMARY KEY (`team_id`, `user_id`),
+  KEY `tournament_players_user` (`user_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `tournament_matches` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `tournament_id` int NOT NULL,
+  `round` tinyint NOT NULL,
+  `position` smallint NOT NULL,
+  `team1` int DEFAULT NULL,
+  `team2` int DEFAULT NULL,
+  `score1` tinyint NOT NULL DEFAULT '0',
+  `score2` tinyint NOT NULL DEFAULT '0',
+  `winner` int DEFAULT NULL,
+  `starts_at` bigint DEFAULT NULL,
+  `mp_match_id` int DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `tournament_matches_place` (`tournament_id`, `round`, `position`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
 CREATE TABLE IF NOT EXISTS `chat_log` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `channel` varchar(64) NOT NULL,

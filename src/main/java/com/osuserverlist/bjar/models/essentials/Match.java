@@ -45,6 +45,8 @@ public class Match {
 	int seed;
 
     MatchSlot[] slots = new MatchSlot[MAX_SLOTS];
+    /** The match of a tournament bracket this room plays, or 0. */
+    int duelId;
     Set<Player> players = ConcurrentHashMap.newKeySet();
     Set<Player> referees = ConcurrentHashMap.newKeySet();
     /** Who may use the !mp commands besides the host. {@link #referees} are tournament clients, which only watch. */

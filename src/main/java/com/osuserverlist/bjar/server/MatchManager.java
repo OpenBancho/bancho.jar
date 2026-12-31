@@ -26,6 +26,7 @@ import com.osuserverlist.bjar.models.osu.match.SlotStatus;
 import com.osuserverlist.bjar.modules.multiplayer.MatchHistory;
 import com.osuserverlist.bjar.modules.multiplayer.Scrim;
 import com.osuserverlist.bjar.modules.packets.ServerPacketEngine.ServerPacket;
+import com.osuserverlist.bjar.modules.tournament.Tournaments;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelInfoPacket;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelJoinSuccessPacket;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelRevokedPacket;
@@ -311,6 +312,7 @@ public class MatchManager {
         Scrim.Outcome outcome = Scrim.judge(match);
         scrim.add(outcome);
         MatchHistory.saveScrim(match, scrim);
+        Tournaments.report(match);
 
         List<String> news = new ArrayList<>();
         news.add(outcome.winner() == 0 ? "Nobody wins this game, so there is no point."

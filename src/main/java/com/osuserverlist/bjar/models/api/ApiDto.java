@@ -1231,4 +1231,30 @@ public final class ApiDto {
         private String status;
         private PoolDetails pool;
     }
+
+    @Data
+    public static class TournamentSummary {
+        private int id;
+        private String name;
+        private String description;
+        private int mode;
+        private int team_size;
+        private int best_of;
+        private Integer pool_id;
+        /** draft, signup, running or finished. */
+        private String state;
+        private long created_at;
+    }
+
+    @Data
+    public static class TournamentsResponse {
+        private String status;
+        private List<TournamentSummary> tournaments;
+    }
+
+    @Data
+    public static class TournamentResponse {
+        private String status;
+        private TournamentSummary tournament;
+    }
 }

@@ -37,6 +37,8 @@ import com.osuserverlist.bjar.modules.main.Commands.Session;
 import com.osuserverlist.bjar.modules.multiplayer.MatchHistory;
 import com.osuserverlist.bjar.modules.multiplayer.Pick;
 import com.osuserverlist.bjar.modules.multiplayer.Scrim;
+import com.osuserverlist.bjar.modules.tournament.Tournaments;
+import com.osuserverlist.bjar.repos.TournamentRepository;
 import com.osuserverlist.bjar.packets.client.MatchLobbyPackets;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelInfoPacket;
 import com.osuserverlist.bjar.packets.server.ChatServerPackets.ChannelJoinSuccessPacket;
@@ -685,6 +687,46 @@ public class MultiplayerCommands extends BanchoCommandHandler {
     }
 
     @MultiplayerCommand(
+            name = "bracket",
+            description = "Plays a match of a tournament bracket: its points go there by themselves.",
+            hostOrRef = true
+    )
+    public void bracket(Player sender, Session session, String[] args, Match match) {
+        Integer id = number(args, 0, 1, Integer.MAX_VALUE);
+        if (!PoolRepository.mayManage(sender.getServerPrivileges())) {
+            session.sendAnswer("Only tournament managers can do this.");
+            return;
+        }
+        TournamentRepository.Duel duel = id == null ? null : TournamentRepository.duel(id);
+        if (duel == null) {
+            session.sendAnswer("Usage: !mp bracket <number of the match, from the page of the tournament>");
+            return;
+        }
+        TournamentRepository.Tournament tournament = TournamentRepository.find(duel.tournamentId());
+        if (duel.team1() == 0 || duel.team2() == 0 || duel.winner() != 0) {
+            session.sendAnswer("This match is over already, or its teams are not known yet.");
+            return;
+        }
+        if (match.isInProgress()) {
+            session.sendAnswer("Wait until this game is over.");
+            return;
+        }
+        if (tournament.teamSize() > 1 && !match.hasTeams()) {
+            session.sendAnswer("This tournament is played in teams. Change the room with !mp set 2.");
+            return;
+        }
+        match.setDuelId(duel.id());
+        if (tournament.poolId() != 0) {
+            match.setPool(PoolRepository.find(tournament.poolId()));
+            match.getBannedPicks().clear();
+        }
+        String[] names = TournamentRepository.teams(tournament.id()).stream().filter(team -> team.id() == duel.team1() || team.id() == duel.team2())
+                .sorted(java.util.Comparator.comparing(team -> team.id() == duel.team2())).map(TournamentRepository.Team::name).toArray(String[]::new);
+        session.sendAnswer(tournament.name() + ": " + names[0] + (match.hasTeams() ? " (red)" : "") + " against " + names[1] + (match.hasTeams() ? " (blue)" : "") + ".");
+        begin(session, match, tournament.bestOf());
+    }
+
+    @MultiplayerCommand(
             name = "endscrim",
             description = "Ends the best-of match.",
             hostOrRef = true
@@ -696,6 +738,7 @@ public class MultiplayerCommands extends BanchoCommandHandler {
         }
         String standings = MatchManager.standings(match.getScrim());
         match.setScrim(null);
+        match.setDuelId(0);
         session.sendAnswer("Ended the match: " + standings + ".");
     }
 
@@ -720,6 +763,7 @@ public class MultiplayerCommands extends BanchoCommandHandler {
             return;
         }
         MatchHistory.saveScrim(match, match.getScrim());
+        Tournaments.report(match);
         session.sendAnswer("Took a point from " + MatchManager.sideName(side) + ". Score: " + MatchManager.standings(match.getScrim()));
     }
 
