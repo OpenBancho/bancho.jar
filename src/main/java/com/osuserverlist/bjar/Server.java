@@ -97,6 +97,12 @@ public class Server {
 
         playerManager.add(botPlayer);
         this.botPlayer = botPlayer;
+        for (int id : enviromentConfig.getBotIds()) {
+            Player another = id == 1 ? null : playerManager.getBotPlayer(id);
+            if (another != null) {
+                playerManager.add(another);
+            }
+        }
 
         executor.scheduleAtFixedRate(new BotPresenceTask(), 0, 60, TimeUnit.SECONDS);
 
@@ -255,6 +261,8 @@ public class Server {
         private String captchaSecretKey;
 
         private int chatLogDays;
+        /** Accounts that are always online and answer commands, besides the first one. */
+        private int[] botIds = {};
         private boolean ircEnabled;
         private int ircPort;
 

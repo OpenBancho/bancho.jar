@@ -201,8 +201,6 @@ public class PlayerManager {
             return null;
         }
 
-        // TODO: Make this more dynamic enabling mutliple bots
-
         Player botPlayer = new Player(id, true, UUID.randomUUID().toString());
         botPlayer.setUsername(entity.getName());
         botPlayer.setCountry((short) 245); // satellite provider

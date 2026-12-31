@@ -217,7 +217,7 @@ public class ChatPackets {
 
         Commands.processNp(player, message);
         if (targetPlayer.isBot()) {
-            Commands.answerNp(player, message);
+            Commands.answerNp(player, message, targetPlayer.getUsername());
         }
         Commands.processCommand(player, message, target, Set.of(player));
         return true;

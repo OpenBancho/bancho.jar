@@ -33,6 +33,7 @@ public final class CrossServerBridge {
     private static final Logger logger = LoggerFactory.getLogger(CrossServerBridge.class);
 
     public static final String CHANNEL = "bjar:events";
+    private static final String ACTIONS = "openbancho:actions";
     public static final String SOURCE = "bancho";
     /** Channels that only exist on this server. All others are the ones of the database, which both servers have. */
     private static final List<String> OWN_CHANNELS = List.of("#multi", "#spec", "#highlight");
@@ -208,6 +209,17 @@ public final class CrossServerBridge {
         publish(encodeBeatmapStatus(md5, setId));
     }
 
+    /** Tells other programs what staff and players did, on a channel of its own: see "Action notifications" in the README. */
+    public static void publishAction(int fromId, int toId, String action, String message) {
+        ObjectNode node = MAPPER.createObjectNode();
+        node.put("action", action);
+        node.put("from_id", fromId);
+        node.put("to_id", toId);
+        node.put("message", message);
+        node.put("time", System.currentTimeMillis() / 1000);
+        publish(ACTIONS, node.toString());
+    }
+
     public static void publishUserRestrict(int userId) {
         publish(encodeUserRestrict(userId));
     }
@@ -285,8 +297,12 @@ public final class CrossServerBridge {
     }
 
     private static void publish(String payload) {
+        publish(CHANNEL, payload);
+    }
+
+    private static void publish(String channel, String payload) {
         try {
-            Redis.getClient().publish(CHANNEL, payload);
+            Redis.getClient().publish(channel, payload);
         } catch (Exception e) {
             logger.warn("Could not publish cross-server event: {}", e.getMessage());
         }

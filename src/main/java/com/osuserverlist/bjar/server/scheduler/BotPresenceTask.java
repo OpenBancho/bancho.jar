@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import com.osuserverlist.bjar.App;
 import com.osuserverlist.bjar.Server;
 import com.osuserverlist.bjar.models.ConfigModels.PresenceConfiguration.PresenceInfo;
+import com.osuserverlist.bjar.models.essentials.Player;
 
 public class BotPresenceTask implements Runnable {
 
@@ -24,9 +25,14 @@ public class BotPresenceTask implements Runnable {
             }
 
             Random random = new Random();
-            PresenceInfo presenceInfo = statuses.get(random.nextInt(statuses.size()));
-            server.botPlayer.setAction((byte)presenceInfo.getActionStatus().id);
-            server.botPlayer.setActionText(presenceInfo.getDetails());
+            for (Player bot : server.playerManager.getAllSessions()) {
+                if (!bot.isBot()) {
+                    continue;
+                }
+                PresenceInfo presenceInfo = statuses.get(random.nextInt(statuses.size()));
+                bot.setAction((byte)presenceInfo.getActionStatus().id);
+                bot.setActionText(presenceInfo.getDetails());
+            }
         } catch (Throwable t) {
             logger.error("BotPresenceTask failed", t);
         }

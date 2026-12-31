@@ -3,6 +3,7 @@ package com.osuserverlist.bjar.repos;
 import java.util.List;
 
 import com.osuserverlist.bjar.models.database.LogEntity;
+import com.osuserverlist.bjar.modules.datastore.CrossServerBridge;
 
 import io.ebean.DB;
 import io.ebean.ExpressionList;
@@ -23,6 +24,7 @@ public final class LogRepository {
         entry.setMessage(message);
 
         DB.save(entry);
+        CrossServerBridge.publishAction(fromId, toId, action, message);
     }
 
     /** The history, newest first. Every argument may be null, and then narrows nothing. */

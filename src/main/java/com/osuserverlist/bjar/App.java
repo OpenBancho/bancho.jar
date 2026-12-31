@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -146,6 +147,7 @@ public class App {
             config.setCaptchaSecretKey(dotenv.get("CAPTCHA_SECRET_KEY", ""));
 
             config.setChatLogDays(Integer.parseInt(dotenv.get("CHAT_LOG_DAYS", "14")));
+            config.setBotIds(Pattern.compile("\\d{1,9}").matcher(dotenv.get("BOT_IDS", "")).results().mapToInt(id -> Integer.parseInt(id.group())).toArray());
             config.setIrcEnabled(Boolean.parseBoolean(dotenv.get("IRC_ENABLED", "false")));
             config.setIrcPort(Integer.parseInt(dotenv.get("IRC_PORT", "6667")));
 

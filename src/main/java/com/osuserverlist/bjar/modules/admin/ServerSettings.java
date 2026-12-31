@@ -249,6 +249,9 @@ public final class ServerSettings {
         if (!List.of("", "strict", "nonstrict").contains(lazer.getClientMode())) {
             throw new Invalid("There is no such client mode.");
         }
+        if (lazer.getOldestVersion() == null || !lazer.getOldestVersion().matches("|20\\d{2}\\.\\d{3,4}")) {
+            throw new Invalid("The oldest version of osu!lazer is written like 2026.818.");
+        }
     }
 
     private static void validate(List<PresenceInfo> statuses) throws Invalid {

@@ -56,16 +56,22 @@ public class Commands {
         private String target;
         private Player sender;
 
+        /** Whoever was written to, when that is a bot. */
+        private Player bot() {
+            Player asked = target.startsWith("#") ? null : server.playerManager.getByUsername(target);
+            return asked != null && asked.isBot() ? asked : server.botPlayer;
+        }
+
         public void sendAnswer(String message) {
             if (sender instanceof LazerPlayer && !target.startsWith("#")) {
                 sendAnswerAsDm(sender, message);
                 return;
             }
             for (Player player : recievers) {
-                player.sendPacket(new SendMessagePacket(server.botPlayer.getUsername(), message, target,
-                        server.botPlayer.getId()));
+                player.sendPacket(new SendMessagePacket(bot().getUsername(), message, target,
+                        bot().getId()));
             }
-            CrossServerBridge.publishChatMessage(target, server.botPlayer.getId(), server.botPlayer.getUsername(), message);
+            CrossServerBridge.publishChatMessage(target, bot().getId(), bot().getUsername(), message);
         }
 
         /**
@@ -73,8 +79,8 @@ public class Commands {
          * regardless of the channel the command was invoked in.
          */
         public void sendAnswerAsDm(Player recipient, String message) {
-            recipient.sendPacket(new SendMessagePacket(server.botPlayer.getUsername(), message,
-                    server.botPlayer.getUsername(), server.botPlayer.getId()));
+            recipient.sendPacket(new SendMessagePacket(bot().getUsername(), message,
+                    bot().getUsername(), bot().getId()));
         }
     }
 
@@ -169,13 +175,13 @@ public class Commands {
     }
 
     /** Whoever sends the bot a map with /np gets to know what it is worth. */
-    public static void answerNp(Player sender, String message) {
+    public static void answerNp(Player sender, String message, String bot) {
         if (!message.startsWith("\u0001ACTION is ") || sender.getLastNpBeatmapId() == 0) {
             return;
         }
         long mapId = sender.getLastNpBeatmapId();
         int[] played = npMode(message, sender.getGameMode() % 4);
-        Session session = new Session(App.server, Set.of(sender), App.server.botPlayer.getUsername(), sender);
+        Session session = new Session(App.server, Set.of(sender), bot, sender);
         // The file of the map may have to be fetched first.
         App.server.executor.submit(() -> {
             byte[] file = OsuMapDownloader.downloadMap(mapId);

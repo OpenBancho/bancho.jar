@@ -49,7 +49,8 @@ public class WebEngine {
     @Retention(RetentionPolicy.RUNTIME)
     @Target(ElementType.TYPE)
     public static @interface Path {
-        String value();
+        /** One address or several. */
+        String[] value();
     }
 
     public static class BanchoWebLogger implements RequestLogger {
@@ -84,7 +85,6 @@ public class WebEngine {
                 }
 
                 Handler handler = instantiateHandler(handlerClass);
-                String path = pathAnnotation.value();
                 String[] hosts = normalizeHosts(hostAnnotation.value());
                 String[] methods = methodAnnotation == null
                         ? new String[] { "GET" }
@@ -92,9 +92,11 @@ public class WebEngine {
 
                 for (String method : methods) {
                     String normalized = normalizeMethod(method);
-                    routesByPath
-                            .computeIfAbsent(new RouteKey(normalized, path), key -> new ArrayList<>())
-                            .add(new HostHandler(hosts, handler));
+                    for (String path : pathAnnotation.value()) {
+                        routesByPath
+                                .computeIfAbsent(new RouteKey(normalized, path), key -> new ArrayList<>())
+                                .add(new HostHandler(hosts, handler));
+                    }
                 }
             }
         }

@@ -116,6 +116,8 @@ public class ConfigModels {
             /** strict, nonstrict or empty. */
             private String clientMode = "";
             private String directSearch = "";
+            /** The oldest osu!(lazer) that may log in, like 2026.818; empty lets in every version. */
+            private String oldestVersion = "";
         }
 
         @Data
