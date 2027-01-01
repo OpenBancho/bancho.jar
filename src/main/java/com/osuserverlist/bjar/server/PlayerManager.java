@@ -58,8 +58,16 @@ public class PlayerManager {
         return onlineSessions.get(osuToken);
     }
 
+    /**
+     * The player behind a request of the game to /web. It counts as a sign of life: a game whose connection for messages got stuck
+     * still asks for leaderboards and sends scores, and would be refused once PlayerCleanupTask had taken it for gone.
+     */
     public Player getByApiIdent(String apiIdent) {
-        return apiIdentMap.get(identKey(apiIdent));
+        Player player = apiIdentMap.get(identKey(apiIdent));
+        if (player != null) {
+            player.setLastPing(System.currentTimeMillis());
+        }
+        return player;
     }
 
     public Player getByFilter(Predicate<Player> filter) {
